@@ -3,7 +3,7 @@
 import { createCall, CALL, splitSentences } from './core.js';
 import { createAudioPlayer } from './audio.js';
 import { createBrowserRecognizer } from './recognizer.js';
-import { createHistory, callSummary, dayKey, hhmm } from './history.js';
+import { createHistory, createRemoteHistory, callSummary, dayKey, hhmm } from './history.js';
 
 export { createCall, CALL, splitSentences };
 export const VERSION = '0.4.0';
@@ -194,7 +194,7 @@ export function startApp(root, bridge, deps = {}) {
     document.head.appendChild(style);
   }
   const settings = loadSettings();
-  const history = deps.history ?? createHistory();
+  const history = deps.history ?? (typeof bridge.getHistory === 'function' ? createRemoteHistory(bridge) : createHistory());
   const assets = bridge.assets ?? {};
 
   root.innerHTML = `
@@ -506,24 +506,40 @@ export function startApp(root, bridge, deps = {}) {
     applyTheme();
   });
 
-  // ---- 紀錄 ----
+  // ---- 紀錄（本機或 Muse 後端，一律當 async 處理）----
   let viewDay = null;
   let page = 0;
+  let dayItems = [];
+  let shown = [];
+  let loadSeq = 0;
   const open = new Set();
-  function dayList() {
-    const today = dayKey(new Date());
-    const list = history.days();
-    if (!list.some((d) => d.day === today)) list.unshift({ day: today, count: 0 });
-    return { today, list };
+  const todayKey = () => dayKey(new Date());
+  async function loadHistory() {
+    const seq = (loadSeq += 1);
+    const today = todayKey();
+    ui.dayNote.textContent = '讀取中…';
+    try {
+      const list = await history.days();
+      if (!list.some((d) => d.day === today)) list.unshift({ day: today, count: 0 });
+      if (!viewDay || !list.some((d) => d.day === viewDay)) viewDay = today;
+      const calls = await history.calls(viewDay);
+      if (seq !== loadSeq) return;
+      const cur = list.find((d) => d.day === viewDay);
+      if (cur) cur.count = calls.length;
+      dayItems = list;
+      shown = calls;
+      drawHistory();
+    } catch (err) {
+      if (seq === loadSeq) ui.dayNote.textContent = `讀不到紀錄：${err?.message ?? err}`;
+    }
   }
-  function renderHistory() {
-    const { today, list } = dayList();
-    if (!viewDay || !list.some((d) => d.day === viewDay)) viewDay = today;
-    ui.day.innerHTML = list.map((d) => `<option value="${d.day}"${d.day === viewDay ? ' selected' : ''}>${dayLabel(d.day, today)}・${d.count} 通</option>`).join('');
-    const i = list.findIndex((d) => d.day === viewDay);
-    ui.prevDay.disabled = i >= list.length - 1;
+  function drawHistory() {
+    const today = todayKey();
+    ui.day.innerHTML = dayItems.map((d) => `<option value="${d.day}"${d.day === viewDay ? ' selected' : ''}>${dayLabel(d.day, today)}${d.count == null ? '' : `・${d.count} 通`}</option>`).join('');
+    const i = dayItems.findIndex((d) => d.day === viewDay);
+    ui.prevDay.disabled = i >= dayItems.length - 1;
     ui.nextDay.disabled = i <= 0;
-    const calls = history.calls(viewDay);
+    const calls = shown;
     const pages = Math.max(1, Math.ceil(calls.length / PAGE_SIZE));
     page = Math.min(page, pages - 1);
     ui.dayNote.textContent = `${dayLabel(viewDay, today)}共 ${calls.length} 通，一次通話一列，每頁最多 ${PAGE_SIZE} 通。點一列看那次通話的完整內容。`;
@@ -535,44 +551,44 @@ export function startApp(root, bridge, deps = {}) {
       const first = c.messages.find((m) => m.role === 'user') ?? c.messages[0];
       const isOpen = open.has(c.id);
       const msgs = isOpen ? c.messages.map((m) => `
-        <div class="pt-card pt-msg${m.role === 'user' ? ' pt-me' : ''}" data-call="${c.id}" data-msg="${m.id}">
+        <div class="pt-card pt-msg${m.role === 'user' ? ' pt-me' : ''}" data-call="${esc(c.id)}" data-msg="${esc(m.id)}">
           <div>${esc(m.text)}<small>${m.role === 'user' ? '你說的' : '手機小虎回覆'}・${hhmm(m.time)}・點一下重聽</small></div>
           <button class="pt-del" type="button" data-del="1" aria-label="刪除這則">${ICON.trash}</button>
         </div>`).join('') : '';
-      return `<div class="pt-card pt-call" data-open="${c.id}" style="cursor:pointer">
+      return `<div class="pt-card pt-call" data-open="${esc(c.id)}" style="cursor:pointer">
           <header><span>第 ${n} 通・${hhmm(c.start)}–${hhmm(c.end)}</span><button type="button">${isOpen ? '▲ 收合' : '▼ 展開'}</button></header>
           <div class="pt-first">${esc(first?.text ?? '')}</div>
           <small class="pt-note" style="margin:0">${callSummary(c)}</small>
         </div>${msgs}`;
     }).join('');
   }
-  ui.day.addEventListener('change', () => { viewDay = ui.day.value; page = 0; renderHistory(); });
+  const renderHistory = loadHistory;
+  ui.day.addEventListener('change', () => { viewDay = ui.day.value; page = 0; loadHistory(); });
   const stepDay = (dir) => {
-    const { list } = dayList();
-    const i = list.findIndex((d) => d.day === viewDay);
-    const next = list[i + dir];
-    if (next) { viewDay = next.day; page = 0; renderHistory(); }
+    const i = dayItems.findIndex((d) => d.day === viewDay);
+    const next = dayItems[i + dir];
+    if (next) { viewDay = next.day; page = 0; loadHistory(); }
   };
   ui.prevDay.addEventListener('click', () => stepDay(1));
   ui.nextDay.addEventListener('click', () => stepDay(-1));
-  ui.prevPage.addEventListener('click', () => { page -= 1; renderHistory(); });
-  ui.nextPage.addEventListener('click', () => { page += 1; renderHistory(); });
-  ui.calls.addEventListener('click', (e) => {
+  ui.prevPage.addEventListener('click', () => { page -= 1; drawHistory(); });
+  ui.nextPage.addEventListener('click', () => { page += 1; drawHistory(); });
+  ui.calls.addEventListener('click', async (e) => {
     const head = e.target.closest('[data-open]');
     if (head) {
       const id = head.dataset.open;
       if (open.has(id)) open.delete(id); else open.add(id);
-      renderHistory();
+      drawHistory();
       return;
     }
     const msg = e.target.closest('[data-msg]');
     if (!msg) return;
     if (e.target.closest('[data-del]')) {
-      history.deleteMessage(viewDay, msg.dataset.call, msg.dataset.msg);
-      renderHistory();
+      try { await history.deleteMessage(viewDay, msg.dataset.call, msg.dataset.msg); } catch (err) { showError(`刪除失敗：${err?.message ?? err}`); }
+      loadHistory();
       return;
     }
-    const c = history.calls(viewDay).find((x) => x.id === msg.dataset.call);
+    const c = shown.find((x) => x.id === msg.dataset.call);
     const m = c?.messages.find((x) => x.id === msg.dataset.msg);
     if (m) replay(m.text);
   });

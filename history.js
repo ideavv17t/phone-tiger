@@ -96,3 +96,53 @@ export function callSummary(call) {
   const said = call.messages.filter((m) => m.role === 'user').length;
   return `${mins < 1 ? '不到 1 分鐘' : `${mins} 分鐘`}・你說了 ${said} 句・共 ${call.messages.length} 則`;
 }
+
+/**
+ * 用 Muse 後端的紀錄（bridge.getHistory / deleteMessage），介面跟本機版相同但都是 async。
+ * getHistory(day) → { date, calls:[{ callId, startedAt, endedAt, messages:[{ id, role, text, createdAt }] }] }
+ */
+export function createRemoteHistory(bridge, { now = () => Date.now(), spanDays = 14 } = {}) {
+  const ms = (v) => (typeof v === 'number' ? v : Date.parse(v) || 0);
+  const cache = new Map();
+  const rawIds = new Map(); // 畫面用字串 id，刪除時還原成後端原本的 id
+  const mapCall = (c) => ({
+    id: String(c.callId),
+    start: ms(c.startedAt),
+    end: ms(c.endedAt ?? c.startedAt),
+    messages: (c.messages ?? []).map((m) => (rawIds.set(String(m.id), m.id), {
+      id: String(m.id), role: m.role === 'user' ? 'user' : 'tiger', text: String(m.text ?? ''), time: ms(m.createdAt),
+    })),
+  });
+
+  async function calls(day) {
+    const r = await bridge.getHistory(day);
+    const list = (r?.calls ?? []).map(mapCall).sort((a, b) => b.start - a.start);
+    cache.set(day, list.length);
+    return list;
+  }
+
+  async function days() {
+    if (typeof bridge.getHistoryDays === 'function') {
+      const r = await bridge.getHistoryDays();
+      return (r ?? []).map((d) => ({ day: d.date, count: d.calls })).filter((d) => d.count > 0)
+        .sort((a, b) => (a.day < b.day ? 1 : -1));
+    }
+    // 沒有日期清單：列最近幾天，通數只顯示看過的
+    const out = [];
+    const d = new Date(now());
+    for (let i = 0; i < spanDays; i += 1) {
+      const day = dayKey(d);
+      out.push({ day, count: cache.get(day) ?? null });
+      d.setDate(d.getDate() - 1);
+    }
+    return out;
+  }
+
+  async function deleteMessage(day, callId, msgId) {
+    const r = await bridge.deleteMessage(rawIds.get(String(msgId)) ?? msgId);
+    return Boolean(r?.ok);
+  }
+
+  // 後端自己記錄，畫面不用寫入
+  return { remote: true, days, calls, deleteMessage, startCall() {}, add() {}, endCall() {} };
+}
