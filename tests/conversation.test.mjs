@@ -325,3 +325,16 @@ test('關掉自動朗讀：答案只顯示不播放，打開後下一個答案�
   assert.deepEqual(player.played, ['audio:答:乙。']);
   call.endCall();
 });
+
+test('callId：同一通電話的每個問題同一個編號，掛斷再打換新編號', async () => {
+  const ids = [];
+  const { call, rec } = setup({ ask: async (q, opts) => { ids.push(opts.callId); return '好。'; } });
+  call.mainButton(); rec.say('一'); await tick(60); rec.say('二'); await tick(60);
+  call.endCall();
+  call.mainButton(); rec.say('三'); await tick(60);
+  call.endCall();
+  assert.equal(ids.length, 3);
+  assert.ok(ids[0]);
+  assert.equal(ids[0], ids[1]);
+  assert.notEqual(ids[1], ids[2]);
+});

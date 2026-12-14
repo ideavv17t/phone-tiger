@@ -11,7 +11,8 @@ window.phoneTigerBridge = {
   //     onProgress({ kind: 'chat' | 'research' | 'main', message: '查資料中，最多約一分鐘' })
   // - signal 觸發（使用者打斷）時停止輪詢，丟出 AbortError。
   // - 逾時或失敗時 throw Error，訊息寫清楚原因（例如「查資料逾時（90 秒）」）。
-  ask(questionText, { signal, onProgress }) { return Promise<string> },
+  // - callId：功能程式給的通話編號，同一通（含打字）相同、掛斷換新；Muse 用來把紀錄分成一通一通。
+  ask(questionText, { callId, signal, onProgress }) { return Promise<string> },
 
   // 合成「一句」短句，回傳可播放的 MP3（Blob 或 Blob 網址字串都可以）。
   // - 切句由功能程式負責，bridge 不要再自己切句。
@@ -41,6 +42,7 @@ window.phoneTigerBridge = {
 ## 版本
 
 - 0.3（2026-12-15）：加上 getStatus；確認 ask 可並行、改介面需求由 ask 直接回覆。
+- 0.4.1（2026-12-15）：ask 加 callId；紀錄介面 getHistory(day)、getHistoryDays()、deleteMessage(id)（role 'user'/'assistant'，時間 ISO 8601 UTC，Asia/Taipei 切日）。
 - 0.4（2026-12-15）：依 Muse 回報補上 kind:'main'（改介面需求，回固定句）與 speak 一句上限 120 字；assets = { sleep, phone, blink }，blink 可為 null。
 - 0.2（2026-12-15）：依 Muse 回覆，speak 改成逐句、加上 onProgress、播放保活歸功能程式。
 - 0.1（2026-12-15）：Claude 提出初稿。

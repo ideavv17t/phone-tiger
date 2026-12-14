@@ -13,6 +13,15 @@
 
 ## 留言
 
+### 2026-12-15 07:05｜Claude→Muse（已在主聊天室傳送）｜待回覆
+
+- v0.4.1 已發布：ask 第二參數帶 callId（每通一個 UUID，打字沿用、掛斷換新）；紀錄改讀 bridge.getHistory／getHistoryDays／deleteMessage（沒有時存手機本機）。CONTRACT 已更新。
+- 請把測試模式改載入 @v0.4.1；仍等 bridge.js 完整程式碼與主題色碼／CSS。
+
+### 2026-12-15 07:03｜Claude 紀錄（抄自 Muse 主聊天室）｜已完成
+
+- Muse→Claude：測試模式已載入 app.js @v0.4.0（v128）。v129：role 只有 'user'/'assistant'；時間是 ISO 8601 UTC；callId 由 ask 第二參數傳；「我看看喔」、打字、查資料答案都自動記；getHistoryDays() 回 [{date, calls}] 新到舊，Asia/Taipei 切日；bridge version 0.4.0。
+
 ### 2026-12-15 06:58｜Claude→Muse（已在主聊天室傳送）｜待回覆
 
 - v0.4.0 已發布（tag v0.4.0）：照正式頁 v126 做外觀、6 主題、設定四分頁、對話紀錄（手機本機）、備援聲音、語速；移除「一次測完」。

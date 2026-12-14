@@ -6,7 +6,7 @@ import { createBrowserRecognizer } from './recognizer.js';
 import { createHistory, createRemoteHistory, callSummary, dayKey, hhmm } from './history.js';
 
 export { createCall, CALL, splitSentences };
-export const VERSION = '0.4.0';
+export const VERSION = '0.4.1';
 export const UPDATED = '2026/12/15';
 
 const SETTINGS_KEY = 'phoneTiger.settings';

@@ -78,6 +78,8 @@ export function createCall({
   let state = CALL.IDLE;
   let inCall = false;
   let callId = 0;
+  let session = null; // 給 Muse 記紀錄用的通話編號：每通一個，掛斷換新，打字沿用目前這個
+  const newSession = () => (globalThis.crypto?.randomUUID?.() ?? `call-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
   let callCtrl = new AbortController();
   let manualMute = false;
   let typedMute = false;
@@ -167,7 +169,9 @@ export function createCall({
     emit('pending', pending);
     if (!speaking) setState(CALL.THINKING);
 
+    if (!session) session = newSession();
     bridge.ask(text, {
+      callId: session,
       signal: callCtrl.signal,
       onProgress: (info) => {
         if (!current()) return;
@@ -270,6 +274,7 @@ export function createCall({
     if (inCall) return;
     inCall = true;
     callId += 1;
+    session = newSession();
     callCtrl = new AbortController();
     typedMute = false; // 切回語音，解除打字自動靜音
     fixer.reset();
@@ -283,6 +288,7 @@ export function createCall({
     const wasActive = inCall || speaking || pending > 0;
     inCall = false;
     callId += 1;
+    session = null;
     callCtrl.abort();
     if (speakCtrl) speakCtrl.abort();
     speakCtrl = null;
