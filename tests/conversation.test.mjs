@@ -352,3 +352,18 @@ test('接回：沿用原本通話編號；取回的答案照常排隊念出', as
   call.endCall();
   assert.equal(call.deliver('掛斷後不念。'), false);
 });
+
+test('接回時有答案在路上：顯示「我正在查」，答案念完回到聆聽', async () => {
+  const { call, player } = setup();
+  call.startCall({ resume: 'c9' });
+  const done = call.expectAnswer();
+  assert.equal(call.state, CALL.THINKING);
+  assert.equal(call.pending, 1);
+  call.deliver('取回的答案。');
+  done();
+  await tick(60);
+  assert.deepEqual(player.played, ['audio:取回的答案。']);
+  assert.equal(call.pending, 0);
+  assert.equal(call.state, CALL.LISTENING);
+  call.endCall();
+});

@@ -49,6 +49,9 @@ export function createResumer({ storage, now = () => Date.now() } = {}) {
  * since：ISO 時間（只要這之後產生的答案）；after：上次回傳的 next 游標。
  */
 export async function recoverAnswers({ bridge, callId, since, spoken = [], deliver, signal, now = () => Date.now(), maxMs = 120000 }) {
+  // 診斷留痕：bridge 有 log 就記（只記編號、時間、數量，不記內容）
+  const log = (event, data) => { try { bridge.log?.(event, { callId, ...data }); } catch { /* 略過 */ } };
+  log('resume', { since: since == null ? null : new Date(since).toISOString(), hasWait: typeof bridge.waitAnswers === 'function', spoken: spoken.length });
   if (typeof bridge.waitAnswers !== 'function' || since == null) return 0;
   const seen = new Set(spoken.map((s) => s.trim()));
   const sinceIso = new Date(since - 2000).toISOString();
@@ -59,17 +62,21 @@ export async function recoverAnswers({ bridge, callId, since, spoken = [], deliv
     let r;
     try {
       r = await bridge.waitAnswers(callId, { signal, since: sinceIso, after });
-    } catch {
+    } catch (err) {
+      log('waitError', { message: String(err?.message ?? err).slice(0, 120) });
       if (signal?.aborted) break;
       await new Promise((res) => setTimeout(res, 3000));
       continue;
     }
     after = r?.next ?? after;
+    log('waitAnswers', { after: after ?? null, got: (r?.answers ?? []).length });
     for (const a of r?.answers ?? []) {
       const text = String(a?.text ?? '').trim();
       if (!text || seen.has(text)) continue;
       seen.add(text);
-      if (deliver(text)) delivered += 1;
+      const ok = deliver(text);
+      if (ok) delivered += 1;
+      log('deliver', { id: a?.id ?? null, ok });
     }
     let status = null;
     try { status = typeof bridge.getStatus === 'function' ? await bridge.getStatus() : null; } catch { /* 讀不到就繼續等 */ }

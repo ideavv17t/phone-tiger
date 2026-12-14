@@ -42,6 +42,7 @@ window.phoneTigerBridge = {
 ## 版本
 
 - 0.3（2026-12-15）：加上 getStatus；確認 ask 可並行、改介面需求由 ask 直接回覆。
+- 0.4.4（2026-12-15）：新增選用的 log(event, data)：診斷留痕，Muse 存到後端供查問題；data 只有編號、時間、數量，不含對話內容。事件：boot、resume、waitAnswers、deliver、waitError。
 - 0.4.2（2026-12-15）：新增 waitAnswers(callId, { signal, since, after }) → Promise<{ answers:[{ id, text }], next }>：取回某通電話在 since（ISO 時間）或 after（上次的 next 游標）之後產生的答案（不含「我看看喔」也可），有新答案立刻回，沒有最久約 25 秒回空陣列。用途：平台查資料時會重建頁面，app.js 在 2 分鐘內自動接回同一通並用它取回重建前沒等到的答案。
 - 0.4.1（2026-12-15）：ask 加 callId；紀錄介面 getHistory(day)、getHistoryDays()、deleteMessage(id)（role 'user'/'assistant'，時間 ISO 8601 UTC，Asia/Taipei 切日）。
 - 0.4（2026-12-15）：依 Muse 回報補上 kind:'main'（改介面需求，回固定句）與 speak 一句上限 120 字；assets = { sleep, phone, blink }，blink 可為 null。

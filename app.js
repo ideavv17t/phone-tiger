@@ -7,7 +7,7 @@ import { createHistory, createRemoteHistory, callSummary, dayKey, hhmm } from '.
 import { createResumer, recoverAnswers } from './resume.js';
 
 export { createCall, CALL, splitSentences };
-export const VERSION = '0.4.3';
+export const VERSION = '0.4.4';
 export const UPDATED = '2026/12/15';
 
 const SETTINGS_KEY = 'phoneTiger.settings';
@@ -613,12 +613,18 @@ export function startApp(root, bridge, deps = {}) {
   const autoStart = () => { if (settings.autoStart && recognizer && !call.inCall) call.startCall(); };
   // 平台查資料時會重建頁面：2 分鐘內的通話自動接回，並取回重建前沒等到的答案
   const back = resumer.pendingResume();
+  try {
+    let storageOk = false;
+    try { localStorage.setItem('phoneTiger.probe', '1'); storageOk = localStorage.getItem('phoneTiger.probe') === '1'; } catch { /* 不能存 */ }
+    bridge.log?.('boot', { version: VERSION, resumed: Boolean(back), storageOk });
+  } catch { /* 診斷失敗不影響使用 */ }
   if (back) {
     recovering = 1;
     call.startCall({ resume: back.callId });
+    const answered = call.expectAnswer(); // 畫面顯示「我正在查」，答案回來就念
     recoverAnswers({ bridge, callId: back.callId, since: back.since, spoken: back.spoken, deliver: (a) => call.deliver(a), signal: resumeCtrl.signal })
       .catch(() => {})
-      .finally(() => { recovering = 0; });
+      .finally(() => { recovering = 0; answered(); });
   } else {
     autoStart();
   }

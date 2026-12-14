@@ -342,6 +342,25 @@ export function createCall({
     emit('mute', muted());
   }
 
+  /**
+   * 接回後還有答案在路上：畫面跟重建前一樣顯示「我正在查」，不是空等的「聆聽中」。
+   * 回傳 done()，取回結束時呼叫。
+   */
+  function expectAnswer() {
+    const myCall = callId;
+    pending += 1;
+    emit('pending', pending);
+    if (!speaking && state === CALL.LISTENING && bufferText().length === 0) { stopRecognizer(); setState(CALL.THINKING); }
+    let done = false;
+    return () => {
+      if (done || myCall !== callId) return;
+      done = true;
+      pending -= 1;
+      emit('pending', pending);
+      if (!speaking && queue.length === 0 && state === CALL.THINKING && pending === 0) listen();
+    };
+  }
+
   /** 把重建前沒等到、事後取回的答案交給通話念出來（跟一般答案一樣排隊）。 */
   function deliver(answer) {
     if (!inCall || typeof answer !== 'string' || !answer.trim()) return false;
@@ -361,6 +380,7 @@ export function createCall({
     get autoRead() { return autoRead; },
     get session() { return session; },
     deliver,
+    expectAnswer,
     setAutoRead,
     get inCall() { return inCall; },
     get muted() { return muted(); },
