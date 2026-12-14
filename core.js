@@ -270,11 +270,12 @@ export function createCall({
 
   // ---- 對外操作 ----
 
-  function startCall() {
+  /** 開始通話。resume：頁面被平台重建後接回原本那通（沿用通話編號）。 */
+  function startCall({ resume } = {}) {
     if (inCall) return;
     inCall = true;
     callId += 1;
-    session = newSession();
+    session = resume || newSession();
     callCtrl = new AbortController();
     typedMute = false; // 切回語音，解除打字自動靜音
     fixer.reset();
@@ -341,6 +342,14 @@ export function createCall({
     emit('mute', muted());
   }
 
+  /** 把重建前沒等到、事後取回的答案交給通話念出來（跟一般答案一樣排隊）。 */
+  function deliver(answer) {
+    if (!inCall || typeof answer !== 'string' || !answer.trim()) return false;
+    emit('answer', answer);
+    enqueue(answer, 'answer');
+    return true;
+  }
+
   /** 「自動朗讀新回覆」：關掉時答案只顯示文字。 */
   function setAutoRead(value) {
     autoRead = Boolean(value);
@@ -350,6 +359,8 @@ export function createCall({
   return {
     get state() { return state; },
     get autoRead() { return autoRead; },
+    get session() { return session; },
+    deliver,
     setAutoRead,
     get inCall() { return inCall; },
     get muted() { return muted(); },

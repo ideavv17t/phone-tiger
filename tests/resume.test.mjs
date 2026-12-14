@@ -1,0 +1,63 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createResumer, recoverAnswers, RESUME_MAX_AGE } from '../resume.js';
+
+function memStore() {
+  const m = new Map();
+  return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) };
+}
+
+test('接回：2 分鐘內重建頁面接回同一通；掛斷或太久不接回', () => {
+  const store = memStore();
+  let t = 1_000_000;
+  const a = createResumer({ storage: store, now: () => t });
+  a.beat({ callId: 'c1', pending: 1 });
+  a.spoke('我看看喔');
+  t += 5000;
+  a.beat({ callId: 'c1', pending: 1 });
+
+  t += 3000; // 頁面被重建
+  const b = createResumer({ storage: store, now: () => t });
+  const back = b.pendingResume();
+  assert.equal(back.callId, 'c1');
+  assert.equal(back.since, 1_000_000);
+  assert.deepEqual(back.spoken, ['我看看喔']);
+
+  t += RESUME_MAX_AGE + 1;
+  assert.equal(createResumer({ storage: store, now: () => t }).pendingResume(), null);
+
+  t = 2_000_000;
+  const c = createResumer({ storage: store, now: () => t });
+  c.beat({ callId: 'c2', pending: 0 });
+  c.clear();
+  assert.equal(createResumer({ storage: store, now: () => t }).pendingResume(), null);
+});
+
+test('取回答案：念出重建前沒等到的答案、已念過的不重念、查資料都完成就停', async () => {
+  const calls = [];
+  let round = 0;
+  const bridge = {
+    async waitAnswers(callId, opts) {
+      calls.push({ callId, ...opts, signal: undefined });
+      round += 1;
+      if (round === 1) return { answers: [{ id: 'a1', text: '我看看喔' }, { id: 'a2', text: '今天晴天。' }], next: 'a2' };
+      return { answers: [{ id: 'a3', text: '明天下雨。' }], next: 'a3' };
+    },
+    async getStatus() { return { researching: round < 2 ? 1 : 0, mainWaiting: 0, items: [] }; },
+  };
+  const got = [];
+  const n = await recoverAnswers({
+    bridge, callId: 'c1', since: Date.UTC(2026, 11, 14, 23, 0), spoken: ['我看看喔'],
+    deliver: (a) => { got.push(a); return true; },
+  });
+  assert.equal(n, 2);
+  assert.deepEqual(got, ['今天晴天。', '明天下雨。']);
+  assert.equal(calls[0].callId, 'c1');
+  assert.equal(calls[0].since, '2026-12-14T22:59:58.000Z');
+  assert.equal(calls[1].after, 'a2');
+});
+
+test('取回答案：bridge 沒有 waitAnswers 或沒有在等的查資料就不做事', async () => {
+  assert.equal(await recoverAnswers({ bridge: {}, callId: 'c', since: 1, deliver: () => true }), 0);
+  assert.equal(await recoverAnswers({ bridge: { waitAnswers: async () => ({}) }, callId: 'c', since: null, deliver: () => true }), 0);
+});

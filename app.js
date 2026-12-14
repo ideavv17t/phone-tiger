@@ -4,9 +4,10 @@ import { createCall, CALL, splitSentences } from './core.js';
 import { createAudioPlayer } from './audio.js';
 import { createBrowserRecognizer } from './recognizer.js';
 import { createHistory, createRemoteHistory, callSummary, dayKey, hhmm } from './history.js';
+import { createResumer, recoverAnswers } from './resume.js';
 
 export { createCall, CALL, splitSentences };
-export const VERSION = '0.4.1';
+export const VERSION = '0.4.2';
 export const UPDATED = '2026/12/15';
 
 const SETTINGS_KEY = 'phoneTiger.settings';
@@ -304,6 +305,9 @@ export function startApp(root, bridge, deps = {}) {
     'main', 'end', 'busy', 'modal', 'modalBody', 'modalClose',
   ].map((k) => [k, $(k)]));
 
+  const resumer = deps.resumer ?? createResumer();
+  const resumeCtrl = new AbortController();
+  setInterval(() => { if (call.inCall) resumer.beat({ callId: call.session, pending: call.pending }); }, 1000);
   const player = deps.player ?? createAudioPlayer();
   const recognizer = deps.recognizer === undefined ? createBrowserRecognizer() : deps.recognizer;
   const backup = deps.fallbackVoice ?? createFallbackVoice(() => settings);
@@ -370,13 +374,14 @@ export function startApp(root, bridge, deps = {}) {
         setAvatar(on ? 'phone' : 'sleep');
         ui.end.classList.toggle('pt-on', on);
         ui.type.hidden = on;
-        if (on) history.startCall(); else { history.endCall(); setCaption(''); ui.info.textContent = ''; }
+        if (on) { history.startCall(); resumer.beat({ callId: call.session, pending: call.pending }); } else { history.endCall(); resumer.clear(); resumeCtrl.abort(); setCaption(''); ui.info.textContent = ''; }
       },
       caption(text) { setCaption(`<span class="pt-live">${esc(text)}</span>`); ui.caption.scrollTop = ui.caption.scrollHeight; },
       question(text) { setCaption(esc(text)); history.add('user', text); },
       filler(text) { history.add('tiger', text); },
       answer(text) {
         history.add('tiger', text);
+        resumer.spoke(text);
         if (!call.inCall) history.endCall(); // 打字問的一問一答算一筆
         if (!settings.autoRead) setCaption(esc(text));
       },
@@ -600,7 +605,15 @@ export function startApp(root, bridge, deps = {}) {
   setAvatar('sleep');
   if (!recognizer) showError('這個瀏覽器不支援語音辨識，請用打字');
   const autoStart = () => { if (settings.autoStart && recognizer && !call.inCall) call.startCall(); };
-  autoStart();
+  // 平台查資料時會重建頁面：2 分鐘內的通話自動接回，並取回重建前沒等到的答案
+  const back = resumer.pendingResume();
+  if (back) {
+    call.startCall({ resume: back.callId });
+    recoverAnswers({ bridge, callId: back.callId, since: back.since, spoken: back.spoken, deliver: (a) => call.deliver(a), signal: resumeCtrl.signal })
+      .catch(() => {});
+  } else {
+    autoStart();
+  }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') autoStart(); });
 
   return call;

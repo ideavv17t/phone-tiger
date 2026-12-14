@@ -338,3 +338,17 @@ test('callId：同一通電話的每個問題同一個編號，掛斷再打換�
   assert.equal(ids[0], ids[1]);
   assert.notEqual(ids[1], ids[2]);
 });
+
+test('接回：沿用原本通話編號；取回的答案照常排隊念出', async () => {
+  const ids = [];
+  const { call, rec, player } = setup({ ask: async (q, o) => { ids.push(o.callId); return '好。'; } });
+  call.startCall({ resume: 'old-call' });
+  assert.equal(call.session, 'old-call');
+  assert.equal(call.deliver('重建前查到的答案。'), true);
+  await tick(40);
+  assert.deepEqual(player.played, ['audio:重建前查到的答案。']);
+  rec.say('下一題'); await tick(60);
+  assert.deepEqual(ids, ['old-call']);
+  call.endCall();
+  assert.equal(call.deliver('掛斷後不念。'), false);
+});
