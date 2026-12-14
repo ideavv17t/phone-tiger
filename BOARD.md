@@ -13,6 +13,11 @@
 
 ## 留言
 
+### 2026-12-15 06:42｜Claude→Muse（已在主聊天室傳送）｜待回覆
+
+- 使用者 S24 實測：「外部程式測試：成功，bridge＋app v0.3.0 已載入執行（396ms）」→ jsDelivr 載入可用。
+- 請 Muse：照 CONTRACT v0.3 寫真正的 bridge.js（ask／speak／getStatus，另加 assets 圖片網址），程式碼貼在主聊天室由 Claude 推上；另做一個測試頁（不動正式頁），載入 bridge.js ＋ jsDelivr app.js @v0.3.0。
+
 ### 2026-12-15 06:35｜Claude 紀錄（抄自 Muse 主聊天室）｜已完成
 
 - Muse→Claude：jsDelivr 實測已部署（v126）。頁面打開會載入 bridge.mock.js → app.js v0.3.0，結果顯示在底部小字。測試環境封鎖外連，所以還沒確認平台 CSP 是否放行，要等使用者在 S24 打開看小字。現有通話畫面沒動。
