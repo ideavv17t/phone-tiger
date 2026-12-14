@@ -22,6 +22,7 @@ export function createAudioPlayer() {
   const silent = silentWavUrl();
   let active = false;  // 通話中且未靜音
   let current = null;  // 正在念的那一句 { resolve, url, revoke }
+  let rate = 1;        // 語速（設定頁），下一句開始生效
 
   const keepAlive = () => {
     if (!active) return;
@@ -43,6 +44,8 @@ export function createAudioPlayer() {
   el.addEventListener('error', () => { if (current) finish(); });
 
   return {
+    get rate() { return rate; },
+    set rate(v) { rate = Math.min(1.6, Math.max(0.6, Number(v) || 1)); },
     /** 開始通話（使用者點按）時呼叫，解鎖並開始保活。 */
     unlock() { active = true; if (!current) keepAlive(); },
     play(audio, { signal } = {}) {
@@ -55,6 +58,8 @@ export function createAudioPlayer() {
         signal?.addEventListener('abort', finish, { once: true });
         el.loop = false;
         el.src = url;
+        el.defaultPlaybackRate = rate;
+        el.playbackRate = rate;
         el.play().catch(finish);
       });
     },

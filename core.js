@@ -64,8 +64,11 @@ export function createCall({
   restartMs = 300,
   errorRestartMs = 1500,
   fillerText = '我看看喔',
+  fallbackSpeak = null, // (sentence, {signal}) → Promise，伺服器聲音失敗時用
+  autoRead: autoReadInitial = true,
   on = {},
 }) {
+  let autoRead = autoReadInitial;
   if (!bridge || typeof bridge.ask !== 'function' || typeof bridge.speak !== 'function') {
     throw new Error('bridge 不符合 CONTRACT.md：需要 ask() 與 speak()');
   }
@@ -171,7 +174,8 @@ export function createCall({
         emit('progress', info);
         if (info?.kind === 'research' && !fillerSaid && fillerText) {
           fillerSaid = true;
-          enqueue(fillerText, 'filler');
+          emit('filler', fillerText);
+        enqueue(fillerText, 'filler');
         }
       },
     }).then((answer) => {
@@ -234,20 +238,28 @@ export function createCall({
       p.catch(() => {});
       return p;
     };
-    let next = muted() ? null : synth(0);
+    const silent = () => muted() || !autoRead;
+    let next = silent() ? null : synth(0);
     for (let i = 0; i < total; i += 1) {
       if (signal.aborted) return;
       emit('reading', { index: i, total, sentences });
-      if (muted()) { next = null; continue; }
+      if (silent()) { next = null; continue; }
+      let audio;
       try {
-        const audio = await (next ?? synth(i));
+        audio = await (next ?? synth(i));
+      } catch (err) {
+        audio = null;
         if (signal.aborted) return;
-        next = i + 1 < total && !muted() ? synth(i + 1) : null;
-        await player.play(audio, { signal });
+        if (!fallbackSpeak) emit('error', err instanceof Error ? err : new Error(String(err)));
+      }
+      if (signal.aborted) return;
+      next = i + 1 < total && !silent() ? synth(i + 1) : null;
+      try {
+        if (audio != null) await player.play(audio, { signal });
+        else if (fallbackSpeak) await fallbackSpeak(sentences[i], { signal }); // 伺服器聲音失敗 → 備援聲音
       } catch (err) {
         if (signal.aborted) return;
-        emit('error', err instanceof Error ? err : new Error(String(err)));
-        next = null; // 這句失敗就跳過，繼續下一句
+        emit('error', err instanceof Error ? err : new Error(String(err))); // 這句失敗就跳過，繼續下一句
       }
     }
   }
@@ -323,8 +335,16 @@ export function createCall({
     emit('mute', muted());
   }
 
+  /** 「自動朗讀新回覆」：關掉時答案只顯示文字。 */
+  function setAutoRead(value) {
+    autoRead = Boolean(value);
+    if (!autoRead) player.stop();
+  }
+
   return {
     get state() { return state; },
+    get autoRead() { return autoRead; },
+    setAutoRead,
     get inCall() { return inCall; },
     get muted() { return muted(); },
     get pending() { return pending; },

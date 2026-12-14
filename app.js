@@ -1,38 +1,146 @@
 // 手機小虎 畫面（Claude 負責）。只透過 window.phoneTigerBridge 使用 Muse 平台，見 CONTRACT.md。
+// 版面依正式頁 v126 實地檢視結果（docs/current-ui.md）。
 import { createCall, CALL, splitSentences } from './core.js';
 import { createAudioPlayer } from './audio.js';
 import { createBrowserRecognizer } from './recognizer.js';
+import { createHistory, callSummary, dayKey, hhmm } from './history.js';
 
 export { createCall, CALL, splitSentences };
-export const VERSION = '0.3.0';
+export const VERSION = '0.4.0';
+export const UPDATED = '2026/12/15';
 
-const AUTO_START_KEY = 'phoneTiger.autoStart';
+const SETTINGS_KEY = 'phoneTiger.settings';
+const OLD_AUTO_START_KEY = 'phoneTiger.autoStart';
+const PAGE_SIZE = 10;
+
+// ---- 主題（名稱與說明照正式頁）----
+export const THEMES = [
+  { id: 'tomato', name: '番茄紅暖屋', desc: '陶土磚紅底、奶油白卡、亮青色按鈕',
+    v: { bg: '#C8442C', card: '#FFF5E4', ink: '#2A1C14', sub: '#7B5B48', accent: '#06D6D9', accentInk: '#14110F', end: '#3A3838', endInk: '#fff', green: '#3E7A62', soft: '#E6A08F', title: '#FFF5E4', me: '#D3EBDD', shadow: '#5E1E12' } },
+  { id: 'cream', name: '小虎奶油黃', desc: '奶油底、黃色、粗黑邊',
+    v: { bg: '#FFF1CF', card: '#FFFFFF', ink: '#1E1A16', sub: '#76695A', accent: '#FFC823', accentInk: '#1E1A16', end: '#2B2724', endInk: '#fff', green: '#2F6F55', soft: '#F4C7A8', title: '#1E1A16', me: '#FFF0B8', shadow: '#1E1A16' } },
+  { id: 'sky', name: '藍天粉紅糖', desc: '亮藍底、粉紅按鈕、黃色標題',
+    v: { bg: '#2F8CEB', card: '#FFF8EE', ink: '#1B2340', sub: '#5D6684', accent: '#FF5FA8', accentInk: '#fff', end: '#1B2340', endInk: '#fff', green: '#1D6FC2', soft: '#FFC3DC', title: '#FFD43B', me: '#FFE1EE', shadow: '#152A63' } },
+  { id: 'apple', name: '蘋果白白', desc: '蘋果風格：乾淨白與淺灰、圓角、細緻陰影', flat: true,
+    v: { bg: '#F2F2F7', card: '#FFFFFF', ink: '#1C1C1E', sub: '#6E6E73', accent: '#0A84FF', accentInk: '#fff', end: '#E5E5EA', endInk: '#1C1C1E', green: '#0A84FF', soft: '#E5E5EA', title: '#1C1C1E', me: '#E8F3FF', shadow: 'rgba(0,0,0,.08)' } },
+  { id: 'night', name: '深夜星空', desc: '深靛藍夜空底、霧藍灰配柔和灰白，開始通話是純黑色',
+    v: { bg: '#141C3B', card: '#E8EBF2', ink: '#151A2E', sub: '#5E6884', accent: '#000000', accentInk: '#fff', end: '#5E6B8C', endInk: '#fff', green: '#4A587D', soft: '#B7BFD3', title: '#E8EBF2', me: '#D3D9EA', shadow: '#05081A' } },
+  { id: 'retro', name: '復古墨綠紙', desc: '墨綠底、舊紙卡片、胡桃木色按鈕，像老書房',
+    v: { bg: '#1F4637', card: '#F2E7CC', ink: '#2A2116', sub: '#76664C', accent: '#93562D', accentInk: '#FFF4DD', end: '#3A2E22', endInk: '#F2E7CC', green: '#2F5D47', soft: '#D9B99A', title: '#F2E7CC', me: '#DCE6CF', shadow: '#0E2219' } },
+];
+const themeById = (id) => THEMES.find((t) => t.id === id) ?? THEMES[0];
+
+const DEFAULTS = { autoStart: false, autoRead: true, rate: 1, voice: '', pitch: 1, theme: 'tomato' };
+
+function loadSettings() {
+  let s = {};
+  try {
+    s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
+    if (s.autoStart === undefined && localStorage.getItem(OLD_AUTO_START_KEY) === '1') s.autoStart = true;
+  } catch { /* 無法讀設定就用預設 */ }
+  return { ...DEFAULTS, ...s };
+}
+function saveSettings(s) {
+  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(s)); } catch { /* 無法存設定 */ }
+}
+
+const ICON = {
+  wave: '<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="currentColor"/><g stroke="var(--pt-accent)" stroke-width="2" stroke-linecap="round"><path d="M7 10v4M10 7.5v9M13 9v6M16 10.5v3"/></g></svg>',
+  phone: '<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M2.5 13.6c5.5-4.4 13.5-4.4 19 0 .6.5.7 1.3.2 1.9l-1.6 1.9c-.4.5-1.2.6-1.7.2l-2.3-1.6c-.4-.3-.6-.8-.5-1.3l.3-1.5a12.7 12.7 0 0 0-7.8 0l.3 1.5c.1.5-.1 1-.5 1.3l-2.3 1.6c-.5.4-1.3.3-1.7-.2l-1.6-1.9c-.5-.6-.4-1.4.2-1.9z"/></svg>',
+  speaker: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>',
+  muted: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 9l6 6M22 9l-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+  gear: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.3 7.3 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.3 7.3 0 0 0-1.7 1l-2.4-1-2 3.4 2 1.6a7.6 7.6 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.3 7.3 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7.3 7.3 0 0 0 1.7-1l2.4 1 2-3.4zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg>',
+  mic: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M9 3h6l1 2h4v2H4V5h4zM6 9h12l-1 12H7z"/></svg>',
+};
 
 const CSS = `
-#phone-tiger{--bg:#F2F2F2;--card:#fff;--text:#1C1C1E;--sub:#6E6E73;--accent:#0A84FF;--line:#ECECEC;
-  font-family:-apple-system,"Segoe UI","Microsoft JhengHei",sans-serif;color:var(--text);background:var(--bg);
-  max-width:480px;margin:0 auto;padding:16px;box-sizing:border-box;min-height:100vh;display:flex;flex-direction:column;gap:12px}
+#phone-tiger{--pt-bw:3px;--pt-r:18px 22px 16px 24px/22px 16px 24px 18px;--pt-off:4px;
+  font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;font-weight:700;
+  color:var(--pt-ink);background:var(--pt-bg);text-align:left;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;
+  -webkit-tap-highlight-color:transparent}
+#phone-tiger.pt-flat{--pt-bw:0px;--pt-r:16px;--pt-off:0px;font-family:-apple-system,"PingFang TC","Segoe UI","Microsoft JhengHei",sans-serif;font-weight:600}
 #phone-tiger *{box-sizing:border-box}
-.pt-top{display:flex;justify-content:space-between;align-items:center}
-.pt-icon{border:0;background:none;font-size:24px;padding:4px 8px}
-.pt-avatar{font-size:72px;text-align:center;line-height:1}
-.pt-status{text-align:center;font-size:18px;font-weight:600}
-.pt-caption{background:var(--card);border-radius:16px;padding:16px;min-height:120px;max-height:40vh;overflow-y:auto;font-size:18px;line-height:1.7}
-.pt-caption .pt-now{background:#E8F3FF;border-radius:6px}
-.pt-caption .pt-live{color:var(--accent)}
-.pt-info{text-align:center;color:var(--sub);font-size:14px;min-height:1.4em}
-.pt-main{width:100%;min-height:96px;border:0;border-radius:16px;background:var(--accent);color:#fff;font-size:20px;font-weight:600}
-.pt-main[data-state="thinking"]{background:#6E6E73}
-.pt-main[data-state="speaking"]{background:#FF9F0A}
-.pt-end{width:100%;min-height:48px;border:0;border-radius:12px;background:#D1D1D6;color:#fff;font-size:17px}
-.pt-end.pt-on{background:#FF3B30}
-.pt-type{display:flex;gap:8px}
-.pt-type input{flex:1;min-height:44px;border:1px solid #D1D1D6;border-radius:12px;padding:0 12px;font-size:16px}
-.pt-type button{min-width:72px;border:0;border-radius:12px;background:var(--accent);color:#fff;font-size:16px}
-.pt-auto{color:var(--sub);font-size:14px;display:flex;gap:6px;align-items:center;justify-content:center}
-.pt-error{color:#B3261E;text-align:center;font-size:14px;min-height:1.2em}
+#phone-tiger [hidden]{display:none!important}
+#phone-tiger button{font:inherit;cursor:pointer}
+.pt-scroll{flex:1;overflow-y:auto;padding:24px 16px 12px}
+.pt-col{max-width:640px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+.pt-card{background:var(--pt-card);border:var(--pt-bw) solid var(--pt-ink);border-radius:var(--pt-r);box-shadow:var(--pt-off) var(--pt-off) 0 var(--pt-shadow);padding:14px 16px}
+.pt-flat .pt-card,.pt-flat .pt-btn,.pt-flat .pt-avatar{box-shadow:0 2px 10px var(--pt-shadow)}
+.pt-btn{color:var(--pt-ink);border:var(--pt-bw) solid var(--pt-ink);border-radius:999px;box-shadow:var(--pt-off) var(--pt-off) 0 var(--pt-shadow);background:var(--pt-card);
+  min-height:48px;padding:8px 18px;display:flex;align-items:center;justify-content:center;gap:10px;font-size:17px;transition:transform .08s}
+.pt-btn:active{transform:translate(2px,2px);box-shadow:calc(var(--pt-off) - 2px) calc(var(--pt-off) - 2px) 0 var(--pt-shadow)}
+.pt-btn:disabled{opacity:.45;cursor:default}
+.pt-avatar{width:192px;height:192px;margin:0 auto;border-radius:50%;border:var(--pt-bw) solid var(--pt-ink);box-shadow:var(--pt-off) var(--pt-off) 0 var(--pt-shadow);
+  background:#FFD23F;overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:96px;line-height:1}
+.pt-avatar img{width:100%;height:100%;object-fit:cover;display:block}
+.pt-row{display:flex;align-items:center;justify-content:space-between}
+.pt-status{font-size:24px;color:var(--pt-title)}
+.pt-icon{border:0;background:none;padding:8px;color:var(--pt-title);display:flex}
+.pt-caption{font-size:19px;line-height:1.7;max-height:42vh;overflow-y:auto}
+.pt-caption .pt-now{background:var(--pt-me);border-radius:6px}
+.pt-caption .pt-live{color:var(--pt-sub)}
+.pt-info{text-align:center;color:var(--pt-title);opacity:.9;font-size:15px;min-height:1.3em}
+.pt-type{display:flex;gap:10px;align-items:stretch}
+.pt-tbox{flex:1;position:relative;padding:0;display:flex}
+.pt-tbox textarea{flex:1;border:0;background:transparent;resize:none;min-height:120px;padding:12px 14px 44px;font:inherit;font-weight:500;font-size:17px;color:var(--pt-ink);outline:none}
+.pt-tbox textarea::placeholder{color:var(--pt-sub)}
+.pt-dict{color:var(--pt-ink);position:absolute;right:8px;bottom:8px;width:40px;height:40px;border:0;border-radius:50%;background:var(--pt-me);display:flex;align-items:center;justify-content:center}
+.pt-dict.pt-on{background:var(--pt-accent);color:var(--pt-accent-ink)}
+.pt-tcol{display:flex;flex-direction:column;gap:10px}
+.pt-round{width:74px;height:74px;padding:0;border-radius:50%}
+.pt-send{background:var(--pt-green);color:#fff}
+.pt-clear{background:var(--pt-soft);color:var(--pt-ink)}
+.pt-error{color:#fff;background:#B3261E;border-radius:10px;padding:6px 10px;text-align:center;font-size:15px}
+.pt-dock{position:sticky;bottom:0;padding:8px 16px 10px;background:var(--pt-bg)}
+.pt-dock .pt-col{gap:10px}
+.pt-main{min-height:58px;font-size:19px;background:var(--pt-accent);color:var(--pt-accent-ink)}
+.pt-main[data-state="thinking"]{filter:saturate(.35)}
+.pt-main[data-state="speaking"]{background:#FFB020;color:#1E1A16}
+.pt-end{min-height:54px;font-size:19px;background:var(--pt-end);color:var(--pt-end-ink)}
+.pt-end.pt-on{background:#E5322B;color:#fff}
+.pt-busy{display:block;margin:2px auto 0;border:0;background:none;color:var(--pt-title);font-size:14px;text-decoration:underline dashed;text-underline-offset:4px}
 .pt-dots::after{content:'';animation:pt-dots 1.2s steps(4) infinite}
 @keyframes pt-dots{0%{content:''}25%{content:'.'}50%{content:'..'}75%{content:'...'}}
+.pt-head{display:flex;align-items:center;gap:12px}
+.pt-head h2{margin:0;font-size:24px;color:var(--pt-title);flex:1}
+.pt-ver{text-align:right;color:var(--pt-title);font-size:16px}
+.pt-ver small{display:block;font-size:12px;font-weight:500;opacity:.85}
+.pt-tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.pt-tabs .pt-btn{min-height:46px;padding:6px}
+.pt-tabs .pt-btn[aria-selected="true"]{background:var(--pt-green);color:#fff}
+.pt-label{color:var(--pt-title);font-size:17px;margin:4px 0 -4px}
+.pt-check{display:flex;gap:12px;align-items:flex-start}
+.pt-check input{width:24px;height:24px;margin:2px 0 0;accent-color:var(--pt-green);flex:none}
+.pt-note{color:var(--pt-sub);font-size:14px;font-weight:500;line-height:1.6;margin:4px 0 0}
+.pt-p{font-weight:500;line-height:1.75;margin:0}
+.pt-range{width:100%;accent-color:var(--pt-green)}
+.pt-ticks{display:flex;justify-content:space-between;color:var(--pt-sub);font-size:13px;font-weight:500}
+.pt-select{width:100%;min-height:46px;border:var(--pt-bw) solid var(--pt-ink);border-radius:12px;background:var(--pt-card);color:var(--pt-ink);font:inherit;padding:0 12px}
+.pt-flat .pt-select{border:1px solid #D1D1D6}
+.pt-dots3,.pt-theme .pt-dots3{display:flex;flex:none}
+.pt-dots3 i{display:block;width:20px;height:20px;border-radius:50%;border:2px solid var(--pt-ink);margin-right:-4px}
+.pt-theme{display:flex;align-items:center;gap:14px;width:100%;text-align:left;padding:12px 16px}
+.pt-theme b{display:block;font-size:17px}
+.pt-theme span{display:block;font-size:13px;color:var(--pt-sub)}
+.pt-theme .pt-mark{margin-left:auto;font-size:18px}
+.pt-tlist{padding:0;overflow:hidden}
+.pt-tlist .pt-theme{color:var(--pt-ink);border:0;background:none;border-radius:0}
+.pt-tlist .pt-theme[aria-selected="true"]{background:var(--pt-me)}
+.pt-pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.pt-call{display:flex;flex-direction:column;gap:4px}
+.pt-call header{display:flex;justify-content:space-between;align-items:center;font-size:18px}
+.pt-call header button{color:var(--pt-ink);border:0;background:none;font-size:15px}
+.pt-call .pt-first{font-size:16px}
+.pt-msg{display:flex;gap:10px;align-items:center;cursor:pointer}
+.pt-msg.pt-me{background:var(--pt-me)}
+.pt-msg div{flex:1;line-height:1.6}
+.pt-msg small{display:block;color:var(--pt-sub);font-size:13px}
+.pt-msg .pt-del{border:0;background:none;color:#C62828;padding:6px;display:flex}
+.pt-modal{position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:20px;z-index:50}
+.pt-modal .pt-card{max-width:420px;width:100%;display:flex;flex-direction:column;gap:12px;text-align:center}
+.pt-modal h3{margin:0;font-size:19px}
+.pt-modal ul{text-align:left;margin:0;padding-left:20px;font-weight:500;line-height:1.7}
 `;
 
 const LABELS = {
@@ -42,8 +150,40 @@ const LABELS = {
   [CALL.SPEAKING]: '打斷，換我說',
 };
 
+const WEEK = '日一二三四五六';
+
 function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function dayLabel(day, today) {
+  const [y, m, d] = day.split('-').map(Number);
+  const w = WEEK[new Date(y, m - 1, d).getDay()];
+  return `${day === today ? '今天・' : ''}${m}月${d}日（週${w}）`;
+}
+
+/** 備援聲音：瀏覽器內建語音（伺服器聲音失敗時用）。 */
+function createFallbackVoice(getSettings) {
+  const synth = typeof speechSynthesis !== 'undefined' ? speechSynthesis : null;
+  const voices = () => (synth ? synth.getVoices().filter((v) => /^zh|cmn/i.test(v.lang)) : []);
+  function speak(text, { signal } = {}) {
+    if (!synth) return Promise.reject(new Error('這個瀏覽器沒有備援聲音'));
+    return new Promise((resolve) => {
+      if (signal?.aborted) { resolve(); return; }
+      const s = getSettings();
+      const u = new SpeechSynthesisUtterance(text);
+      const v = voices().find((x) => x.voiceURI === s.voice) ?? voices().find((x) => /TW|HK|Hant/i.test(x.lang)) ?? voices()[0];
+      if (v) u.voice = v;
+      u.lang = v?.lang ?? 'zh-TW';
+      u.rate = s.rate;
+      u.pitch = s.pitch;
+      u.onend = resolve;
+      u.onerror = resolve;
+      signal?.addEventListener('abort', () => { synth.cancel(); resolve(); }, { once: true });
+      synth.speak(u);
+    });
+  }
+  return { speak, voices, available: Boolean(synth) };
 }
 
 export function startApp(root, bridge, deps = {}) {
@@ -53,82 +193,399 @@ export function startApp(root, bridge, deps = {}) {
     style.textContent = CSS;
     document.head.appendChild(style);
   }
+  const settings = loadSettings();
+  const history = deps.history ?? createHistory();
+  const assets = bridge.assets ?? {};
+
   root.innerHTML = `
-    <div class="pt-top"><span></span><button class="pt-icon" data-pt="mute" type="button" aria-label="靜音切換">🔊</button></div>
-    <div class="pt-avatar" data-pt="avatar" aria-hidden="true">😴</div>
-    <div class="pt-status" data-pt="status">小虎打瞌睡</div>
-    <div class="pt-caption" data-pt="caption" aria-live="polite"></div>
-    <div class="pt-info" data-pt="info"></div>
-    <button class="pt-main" data-pt="main" type="button">開始通話</button>
-    <button class="pt-end" data-pt="end" type="button" disabled>結束通話</button>
-    <form class="pt-type" data-pt="type"><input data-pt="input" type="text" placeholder="打字問小虎" enterkeyhint="send"><button type="submit">送出</button></form>
-    <label class="pt-auto"><input data-pt="auto" type="checkbox">打開捷徑就直接開始通話</label>
-    <div class="pt-error" data-pt="error" role="alert"></div>
-    <div class="pt-info" data-pt="pending"></div>`;
+    <div class="pt-scroll">
+      <div class="pt-col" data-pt="home">
+        <div class="pt-avatar" data-pt="avatar" aria-hidden="true"></div>
+        <div class="pt-row">
+          <button class="pt-icon" data-pt="mute" type="button" aria-label="靜音切換">${ICON.speaker}</button>
+          <div class="pt-status" data-pt="status">小虎打瞌睡</div>
+          <button class="pt-icon" data-pt="gear" type="button" aria-label="設定">${ICON.gear}</button>
+        </div>
+        <div class="pt-card pt-caption" data-pt="caption" aria-live="polite" hidden></div>
+        <div class="pt-info" data-pt="info"></div>
+        <form class="pt-type" data-pt="type">
+          <div class="pt-card pt-tbox">
+            <textarea data-pt="input" placeholder="不方便說話時，也可以打字送出" enterkeyhint="send"></textarea>
+            <button class="pt-dict" data-pt="dict" type="button" aria-label="用說的輸入文字">${ICON.mic}</button>
+          </div>
+          <div class="pt-tcol">
+            <button class="pt-btn pt-round pt-send" type="submit">送出</button>
+            <button class="pt-btn pt-round pt-clear" data-pt="clear" type="button">清除</button>
+          </div>
+        </form>
+        <div class="pt-error" data-pt="error" role="alert" hidden></div>
+      </div>
+      <div class="pt-col" data-pt="settings" hidden>
+        <div class="pt-head">
+          <button class="pt-btn" data-pt="back" type="button">← 回首頁</button>
+          <h2>設定</h2>
+          <div class="pt-ver">版本 v${VERSION}<small>${UPDATED} 更新</small></div>
+        </div>
+        <div class="pt-tabs" role="tablist">
+          <button class="pt-btn" role="tab" data-tab="general" type="button">一般</button>
+          <button class="pt-btn" role="tab" data-tab="voice" type="button">聲音</button>
+          <button class="pt-btn" role="tab" data-tab="theme" type="button">主題</button>
+          <button class="pt-btn" role="tab" data-tab="history" type="button">紀錄</button>
+        </div>
+        <div data-panel="general">
+          <div class="pt-col">
+            <label class="pt-card pt-check"><input type="checkbox" data-pt="autoStart"><span>打開捷徑就直接開始通話
+              <p class="pt-note">打勾後，打開手機小虎、或從背景切回來，就自動開始通話，不用再按「開始通話」；沒打勾就停在小虎打瞌睡，手動按開始通話。勾選存在手機小虎裡，關掉重開也記得住。</p></span></label>
+            <label class="pt-card pt-check"><input type="checkbox" data-pt="autoRead"><span>自動朗讀新回覆
+              <p class="pt-note">對話開著時，查到的答案回來一律自動念出來，不用點任何按鈕。</p></span></label>
+            <div class="pt-card"><p class="pt-p">我是手機小虎，負責跟你通話；查資料的工作交給電腦小虎。閒聊我馬上回；要查資料時我會先說「我看看喔」，查好再念給你聽。要改頁面的需求，我會說「我已傳清單給主聊天，請您去發送『改』即可。」兩種說完都會繼續對話，不會停在等待畫面。</p></div>
+          </div>
+        </div>
+        <div data-panel="voice">
+          <div class="pt-col">
+            <div class="pt-card">
+              <div data-pt="rateLabel">語速：1.0 倍</div>
+              <input class="pt-range" data-pt="rate" type="range" min="0.6" max="1.6" step="0.1" aria-label="語速">
+              <div class="pt-ticks"><span>慢 0.6×</span><span>正常 1.0×</span><span>快 1.6×</span></div>
+            </div>
+            <div class="pt-card pt-col" style="gap:10px">
+              <div class="pt-row"><span>備援聲音</span><button class="pt-btn" data-pt="try" type="button" style="background:var(--pt-accent);color:var(--pt-accent-ink);min-height:40px">${ICON.speaker} 試聽</button></div>
+              <select class="pt-select" data-pt="voice" aria-label="備援聲音"></select>
+              <p class="pt-note">手機小虎念答案用伺服器聲音；這裡選的是伺服器聲音失敗時才用的備援聲音。按試聽聽的是正式聲音。</p>
+            </div>
+            <div class="pt-card">
+              <div data-pt="pitchLabel">音調：1.0</div>
+              <input class="pt-range" data-pt="pitch" type="range" min="0.5" max="1.5" step="0.1" aria-label="音調">
+              <div class="pt-ticks"><span>低</span><span>高</span></div>
+            </div>
+            <p class="pt-note" style="color:var(--pt-title)">語速從下一句開始生效；音調只影響備援聲音。</p>
+          </div>
+        </div>
+        <div data-panel="theme">
+          <div class="pt-col">
+            <div class="pt-label">主題</div>
+            <button class="pt-card pt-theme" data-pt="themeBtn" type="button" aria-haspopup="listbox"></button>
+            <div class="pt-card pt-tlist" data-pt="themeList" role="listbox" hidden></div>
+          </div>
+        </div>
+        <div data-panel="history">
+          <div class="pt-col">
+            <div style="color:var(--pt-title)"><span style="font-size:19px">對話紀錄</span> <small style="font-weight:500">全部保留，不會自動刪除</small></div>
+            <div class="pt-label">選日期</div>
+            <select class="pt-select" data-pt="day" aria-label="選日期"></select>
+            <div class="pt-pair">
+              <button class="pt-btn" data-pt="prevDay" type="button">← 前一天</button>
+              <button class="pt-btn" data-pt="nextDay" type="button">後一天 →</button>
+            </div>
+            <p class="pt-note" style="color:var(--pt-title)" data-pt="dayNote"></p>
+            <div class="pt-col" data-pt="calls"></div>
+            <div class="pt-pair" data-pt="pager" hidden>
+              <button class="pt-btn" data-pt="prevPage" type="button">← 較新</button>
+              <button class="pt-btn" data-pt="nextPage" type="button">較舊 →</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="pt-dock"><div class="pt-col">
+      <button class="pt-btn pt-main" data-pt="main" type="button"></button>
+      <button class="pt-btn pt-end" data-pt="end" type="button">${ICON.phone}<span>結束通話</span></button>
+      <button class="pt-busy" data-pt="busy" type="button">查資料中0件 進行中，主聊天等待中0件</button>
+    </div></div>
+    <div class="pt-modal" data-pt="modal" hidden><div class="pt-card" role="dialog" aria-modal="true">
+      <h3>查資料中／主聊天等待中</h3><div data-pt="modalBody"></div>
+      <button class="pt-btn" data-pt="modalClose" type="button" style="background:var(--pt-green);color:#fff">關閉</button>
+    </div></div>`;
   const $ = (k) => root.querySelector(`[data-pt="${k}"]`);
-  const ui = {
-    mute: $('mute'), avatar: $('avatar'), status: $('status'), caption: $('caption'), info: $('info'),
-    main: $('main'), end: $('end'), type: $('type'), input: $('input'), auto: $('auto'), error: $('error'), pending: $('pending'),
-  };
+  const ui = Object.fromEntries([
+    'home', 'settings', 'avatar', 'mute', 'status', 'gear', 'caption', 'info', 'type', 'input', 'dict', 'clear', 'error',
+    'back', 'autoStart', 'autoRead', 'rateLabel', 'rate', 'try', 'voice', 'pitchLabel', 'pitch', 'themeBtn', 'themeList',
+    'day', 'prevDay', 'nextDay', 'dayNote', 'calls', 'pager', 'prevPage', 'nextPage',
+    'main', 'end', 'busy', 'modal', 'modalBody', 'modalClose',
+  ].map((k) => [k, $(k)]));
 
   const player = deps.player ?? createAudioPlayer();
-  const recognizer = deps.recognizer ?? createBrowserRecognizer();
+  const recognizer = deps.recognizer === undefined ? createBrowserRecognizer() : deps.recognizer;
+  const backup = deps.fallbackVoice ?? createFallbackVoice(() => settings);
+  player.rate = settings.rate;
+
+  // ---- 主題 ----
+  function applyTheme() {
+    const t = themeById(settings.theme);
+    for (const [k, v] of Object.entries(t.v)) root.style.setProperty(`--pt-${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`, v);
+    root.classList.toggle('pt-flat', Boolean(t.flat));
+    const dots = (x) => `<span class="pt-dots3"><i style="background:${x.v.bg}"></i><i style="background:${x.v.card}"></i><i style="background:${x.v.accent}"></i></span>`;
+    ui.themeBtn.innerHTML = `${dots(t)}<span><b>${esc(t.name)}</b><span>${esc(t.desc)}</span></span><span class="pt-mark">${ui.themeList.hidden ? '▼' : '▲'}</span>`;
+    ui.themeList.innerHTML = THEMES.map((x) => `<button class="pt-theme" type="button" role="option" data-theme="${x.id}" aria-selected="${x.id === t.id}">${dots(x)}<span><b>${esc(x.name)}</b><span>${esc(x.desc)}</span></span>${x.id === t.id ? '<span class="pt-mark">✓</span>' : ''}</button>`).join('');
+  }
+
+  // ---- 頭像 ----
+  let inCallNow = false;
+  function setAvatar(kind) {
+    const url = assets[kind];
+    if (url) {
+      let img = ui.avatar.querySelector('img');
+      if (!img) { ui.avatar.textContent = ''; img = document.createElement('img'); img.alt = ''; ui.avatar.appendChild(img); }
+      if (img.getAttribute('src') !== url) img.src = url;
+    } else {
+      ui.avatar.textContent = kind === 'sleep' ? '😴' : '🐯';
+    }
+  }
+  setInterval(() => {
+    if (!inCallNow || !assets.blink) return;
+    setAvatar('blink');
+    setTimeout(() => { if (inCallNow) setAvatar('phone'); }, 180);
+  }, 4200);
+
+  // ---- 錯誤 ----
   let errorTimer = null;
   const showError = (msg) => {
     ui.error.textContent = msg;
+    ui.error.hidden = false;
     clearTimeout(errorTimer);
-    errorTimer = setTimeout(() => { ui.error.textContent = ''; }, 10000);
+    errorTimer = setTimeout(() => { ui.error.hidden = true; }, 10000);
   };
+
+  const setCaption = (html) => { ui.caption.innerHTML = html; ui.caption.hidden = !html; };
 
   const call = createCall({
     bridge,
     player,
     recognizer: recognizer ?? { start: (h) => h.onError('unsupported'), stop() {} },
+    fallbackSpeak: backup.available ? backup.speak : null,
+    autoRead: settings.autoRead,
     on: {
       state(s) {
         ui.main.dataset.state = s;
         if (s !== CALL.SPEAKING) ui.caption.querySelector('.pt-now')?.classList.remove('pt-now');
-        ui.main.innerHTML = s === CALL.LISTENING ? `<span class="pt-dots">${LABELS[s]}</span>` : esc(LABELS[s]);
+        const label = s === CALL.LISTENING ? `<span class="pt-dots">${LABELS[s]}</span>` : esc(LABELS[s]);
+        ui.main.innerHTML = s === CALL.IDLE ? `${ICON.wave}<span>${label}</span>` : `<span>${label}</span>`;
         if (s === CALL.LISTENING) ui.info.textContent = '說完停一下會自動送出，也可以按按鈕立即送出';
         else if (s === CALL.THINKING) ui.info.innerHTML = '<span class="pt-dots">我在想</span>';
         else if (s === CALL.IDLE) ui.info.textContent = '';
       },
       call(on) {
+        inCallNow = on;
         ui.status.textContent = on ? '小虎電話中' : '小虎打瞌睡';
-        ui.avatar.textContent = on ? '🐯📱' : '😴';
-        ui.end.disabled = !on;
+        setAvatar(on ? 'phone' : 'sleep');
         ui.end.classList.toggle('pt-on', on);
         ui.type.hidden = on;
-        if (!on) { ui.caption.textContent = ''; ui.info.textContent = ''; }
+        if (on) history.startCall(); else { history.endCall(); setCaption(''); ui.info.textContent = ''; }
       },
-      caption(text) { ui.caption.innerHTML = `<span class="pt-live">${esc(text)}</span>`; ui.caption.scrollTop = ui.caption.scrollHeight; },
-      question(text) { ui.caption.textContent = text; },
+      caption(text) { setCaption(`<span class="pt-live">${esc(text)}</span>`); ui.caption.scrollTop = ui.caption.scrollHeight; },
+      question(text) { setCaption(esc(text)); history.add('user', text); },
+      filler(text) { history.add('tiger', text); },
+      answer(text) {
+        history.add('tiger', text);
+        if (!call.inCall) history.endCall(); // 打字問的一問一答算一筆
+        if (!settings.autoRead) setCaption(esc(text));
+      },
       reading({ index, total, sentences }) {
-        ui.caption.innerHTML = sentences.map((s, i) => (i === index ? `<span class="pt-now">${esc(s)}</span>` : esc(s))).join('');
+        setCaption(sentences.map((s, i) => (i === index ? `<span class="pt-now">${esc(s)}</span>` : esc(s))).join(''));
         ui.caption.querySelector('.pt-now')?.scrollIntoView({ block: 'nearest' });
         ui.info.textContent = `正在念第 ${index + 1} / 共 ${total} 句`;
       },
       progress(info) { if (info?.message) ui.info.textContent = info.message; },
-      pending(n) { ui.pending.textContent = n > 0 ? `查資料中 ${n} 件進行中` : ''; },
-      mute(m) { ui.mute.textContent = m ? '🔇' : '🔊'; },
+      pending() { refreshBusy(); },
+      mute(m) { ui.mute.innerHTML = m ? ICON.muted : ICON.speaker; },
       error(err) { showError(err.message); },
     },
   });
 
+  // ---- 底部狀態列 ----
+  let lastStatus = { researching: 0, mainWaiting: 0, items: [] };
+  async function refreshBusy() {
+    let st = { researching: call.pending, mainWaiting: 0, items: [] };
+    if (typeof bridge.getStatus === 'function') {
+      try { st = { ...st, ...(await bridge.getStatus()) }; } catch { /* 讀不到就用本機數字 */ }
+    }
+    lastStatus = st;
+    ui.busy.textContent = `查資料中${st.researching ?? 0}件 進行中，主聊天等待中${st.mainWaiting ?? 0}件`;
+  }
+  setInterval(refreshBusy, 3000);
+  refreshBusy();
+  ui.busy.addEventListener('click', async () => {
+    await refreshBusy();
+    const items = Array.isArray(lastStatus.items) ? lastStatus.items : [];
+    ui.modalBody.innerHTML = items.length
+      ? `<ul>${items.map((it) => `<li>${esc(typeof it === 'string' ? it : it.text ?? it.message ?? it.question ?? JSON.stringify(it))}</li>`).join('')}</ul>`
+      : '<p class="pt-p">現在沒有查資料中或主聊天等待中的工作。</p>';
+    ui.modal.hidden = false;
+  });
+  ui.modalClose.addEventListener('click', () => { ui.modal.hidden = true; });
+  ui.modal.addEventListener('click', (e) => { if (e.target === ui.modal) ui.modal.hidden = true; });
+
+  // ---- 首頁操作 ----
   ui.main.addEventListener('click', () => call.mainButton());
   ui.end.addEventListener('click', () => call.endCall());
   ui.mute.addEventListener('click', () => call.setMuted(!call.muted));
-  ui.type.addEventListener('submit', (e) => {
-    e.preventDefault();
-    if (call.sendTyped(ui.input.value)) ui.input.value = '';
+  const sendTyped = () => { if (call.sendTyped(ui.input.value)) ui.input.value = ''; };
+  ui.type.addEventListener('submit', (e) => { e.preventDefault(); sendTyped(); });
+  ui.input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendTyped(); } });
+  ui.clear.addEventListener('click', () => { ui.input.value = ''; ui.input.focus(); });
+
+  // 打字框裡的麥克風：用說的把字填進框裡（不送出）
+  let dictating = false;
+  const stopDict = () => { dictating = false; ui.dict.classList.remove('pt-on'); };
+  ui.dict.addEventListener('click', () => {
+    if (!recognizer || call.inCall) return;
+    if (dictating) { recognizer.stop(); stopDict(); return; }
+    const base = ui.input.value;
+    dictating = true;
+    ui.dict.classList.add('pt-on');
+    recognizer.start({
+      onText({ final, interim }) { ui.input.value = base + final + interim; },
+      onEnd: stopDict,
+      onError: stopDict,
+    });
   });
 
-  try { ui.auto.checked = localStorage.getItem(AUTO_START_KEY) === '1'; } catch { /* 無法存設定 */ }
-  ui.auto.addEventListener('change', () => {
-    try { localStorage.setItem(AUTO_START_KEY, ui.auto.checked ? '1' : '0'); } catch { /* 無法存設定 */ }
+  // ---- 設定頁 ----
+  let tab = 'general';
+  function showView(name) {
+    ui.home.hidden = name !== 'home';
+    ui.settings.hidden = name !== 'settings';
+    if (name === 'settings') showTab(tab);
+    root.querySelector('.pt-scroll').scrollTop = 0;
+  }
+  function showTab(name) {
+    tab = name;
+    root.querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
+    root.querySelectorAll('[data-panel]').forEach((p) => { p.hidden = p.dataset.panel !== name; });
+    if (name === 'voice') fillVoices();
+    if (name === 'history') renderHistory();
+  }
+  ui.gear.addEventListener('click', () => showView('settings'));
+  ui.back.addEventListener('click', () => showView('home'));
+  root.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
+
+  const save = () => saveSettings(settings);
+  ui.autoStart.checked = settings.autoStart;
+  ui.autoRead.checked = settings.autoRead;
+  ui.autoStart.addEventListener('change', () => { settings.autoStart = ui.autoStart.checked; save(); });
+  ui.autoRead.addEventListener('change', () => { settings.autoRead = ui.autoRead.checked; call.setAutoRead(settings.autoRead); save(); });
+
+  const showRate = () => { ui.rateLabel.textContent = `語速：${settings.rate.toFixed(1)} 倍`; };
+  const showPitch = () => { ui.pitchLabel.textContent = `音調：${settings.pitch.toFixed(1)}`; };
+  ui.rate.value = String(settings.rate);
+  ui.pitch.value = String(settings.pitch);
+  showRate(); showPitch();
+  ui.rate.addEventListener('input', () => { settings.rate = Number(ui.rate.value); player.rate = settings.rate; showRate(); save(); });
+  ui.pitch.addEventListener('input', () => { settings.pitch = Number(ui.pitch.value); showPitch(); save(); });
+
+  function fillVoices() {
+    const list = backup.voices();
+    ui.voice.innerHTML = list.length
+      ? list.map((v) => `<option value="${esc(v.voiceURI)}"${v.voiceURI === settings.voice ? ' selected' : ''}>${esc(/TW|Hant/i.test(v.lang) ? '台灣中文' : v.lang)}・${esc(v.name)}</option>`).join('')
+      : '<option value="">（這台手機沒有可用的備援聲音）</option>';
+  }
+  if (typeof speechSynthesis !== 'undefined') speechSynthesis.addEventListener?.('voiceschanged', () => { if (tab === 'voice') fillVoices(); });
+  ui.voice.addEventListener('change', () => { settings.voice = ui.voice.value; save(); });
+  ui.try.addEventListener('click', () => replay('你好，我是手機小虎。'));
+
+  async function replay(text) {
+    const ctrl = new AbortController();
+    player.stop();
+    for (const s of splitSentences(text)) {
+      try {
+        const audio = await bridge.speak(s, { signal: ctrl.signal });
+        await player.play(audio, { signal: ctrl.signal });
+      } catch {
+        if (backup.available) await backup.speak(s, { signal: ctrl.signal });
+      }
+    }
+  }
+
+  ui.themeBtn.addEventListener('click', () => { ui.themeList.hidden = !ui.themeList.hidden; applyTheme(); });
+  ui.themeList.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-theme]');
+    if (!b) return;
+    settings.theme = b.dataset.theme;
+    save();
+    ui.themeList.hidden = true;
+    applyTheme();
   });
+
+  // ---- 紀錄 ----
+  let viewDay = null;
+  let page = 0;
+  const open = new Set();
+  function dayList() {
+    const today = dayKey(new Date());
+    const list = history.days();
+    if (!list.some((d) => d.day === today)) list.unshift({ day: today, count: 0 });
+    return { today, list };
+  }
+  function renderHistory() {
+    const { today, list } = dayList();
+    if (!viewDay || !list.some((d) => d.day === viewDay)) viewDay = today;
+    ui.day.innerHTML = list.map((d) => `<option value="${d.day}"${d.day === viewDay ? ' selected' : ''}>${dayLabel(d.day, today)}・${d.count} 通</option>`).join('');
+    const i = list.findIndex((d) => d.day === viewDay);
+    ui.prevDay.disabled = i >= list.length - 1;
+    ui.nextDay.disabled = i <= 0;
+    const calls = history.calls(viewDay);
+    const pages = Math.max(1, Math.ceil(calls.length / PAGE_SIZE));
+    page = Math.min(page, pages - 1);
+    ui.dayNote.textContent = `${dayLabel(viewDay, today)}共 ${calls.length} 通，一次通話一列，每頁最多 ${PAGE_SIZE} 通。點一列看那次通話的完整內容。`;
+    ui.pager.hidden = pages <= 1;
+    ui.prevPage.disabled = page === 0;
+    ui.nextPage.disabled = page >= pages - 1;
+    ui.calls.innerHTML = calls.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((c, k) => {
+      const n = calls.length - (page * PAGE_SIZE + k);
+      const first = c.messages.find((m) => m.role === 'user') ?? c.messages[0];
+      const isOpen = open.has(c.id);
+      const msgs = isOpen ? c.messages.map((m) => `
+        <div class="pt-card pt-msg${m.role === 'user' ? ' pt-me' : ''}" data-call="${c.id}" data-msg="${m.id}">
+          <div>${esc(m.text)}<small>${m.role === 'user' ? '你說的' : '手機小虎回覆'}・${hhmm(m.time)}・點一下重聽</small></div>
+          <button class="pt-del" type="button" data-del="1" aria-label="刪除這則">${ICON.trash}</button>
+        </div>`).join('') : '';
+      return `<div class="pt-card pt-call" data-open="${c.id}" style="cursor:pointer">
+          <header><span>第 ${n} 通・${hhmm(c.start)}–${hhmm(c.end)}</span><button type="button">${isOpen ? '▲ 收合' : '▼ 展開'}</button></header>
+          <div class="pt-first">${esc(first?.text ?? '')}</div>
+          <small class="pt-note" style="margin:0">${callSummary(c)}</small>
+        </div>${msgs}`;
+    }).join('');
+  }
+  ui.day.addEventListener('change', () => { viewDay = ui.day.value; page = 0; renderHistory(); });
+  const stepDay = (dir) => {
+    const { list } = dayList();
+    const i = list.findIndex((d) => d.day === viewDay);
+    const next = list[i + dir];
+    if (next) { viewDay = next.day; page = 0; renderHistory(); }
+  };
+  ui.prevDay.addEventListener('click', () => stepDay(1));
+  ui.nextDay.addEventListener('click', () => stepDay(-1));
+  ui.prevPage.addEventListener('click', () => { page -= 1; renderHistory(); });
+  ui.nextPage.addEventListener('click', () => { page += 1; renderHistory(); });
+  ui.calls.addEventListener('click', (e) => {
+    const head = e.target.closest('[data-open]');
+    if (head) {
+      const id = head.dataset.open;
+      if (open.has(id)) open.delete(id); else open.add(id);
+      renderHistory();
+      return;
+    }
+    const msg = e.target.closest('[data-msg]');
+    if (!msg) return;
+    if (e.target.closest('[data-del]')) {
+      history.deleteMessage(viewDay, msg.dataset.call, msg.dataset.msg);
+      renderHistory();
+      return;
+    }
+    const c = history.calls(viewDay).find((x) => x.id === msg.dataset.call);
+    const m = c?.messages.find((x) => x.id === msg.dataset.msg);
+    if (m) replay(m.text);
+  });
+
+  // ---- 開始 ----
+  ui.main.dataset.state = CALL.IDLE;
+  ui.main.innerHTML = `${ICON.wave}<span>${LABELS[CALL.IDLE]}</span>`;
+  applyTheme();
+  setAvatar('sleep');
   if (!recognizer) showError('這個瀏覽器不支援語音辨識，請用打字');
-  if (ui.auto.checked && recognizer) call.startCall();
+  const autoStart = () => { if (settings.autoStart && recognizer && !call.inCall) call.startCall(); };
+  autoStart();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') autoStart(); });
 
   return call;
 }

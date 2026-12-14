@@ -27,7 +27,7 @@ function fakePlayer({ playMs = 2 } = {}) {
   return p;
 }
 
-function setup({ ask, speak, playMs, silenceMs = 20 } = {}) {
+function setup({ ask, speak, playMs, silenceMs = 20, fallbackSpeak = null, autoRead = true } = {}) {
   const rec = fakeRecognizer();
   const player = fakePlayer({ playMs });
   const log = { states: [], answers: [], errors: [], reading: [], pending: [], questions: [] };
@@ -36,7 +36,7 @@ function setup({ ask, speak, playMs, silenceMs = 20 } = {}) {
     speak: speak ?? (async (s) => `audio:${s}`),
   };
   const call = createCall({
-    bridge, player, recognizer: rec, silenceMs, restartMs: 5, errorRestartMs: 10,
+    bridge, player, recognizer: rec, silenceMs, restartMs: 5, errorRestartMs: 10, fallbackSpeak, autoRead,
     on: {
       state: (s) => log.states.push(s),
       answer: (a) => log.answers.push(a),
@@ -291,4 +291,37 @@ test('空白內容不送出、bridge 不符約定立刻報錯', () => {
   const { call } = setup();
   assert.equal(call.sendTyped('   '), false);
   assert.throws(() => createCall({ bridge: {}, player: fakePlayer(), recognizer: fakeRecognizer() }), /CONTRACT/);
+});
+
+// ---- v0.4：備援聲音、自動朗讀 ----
+
+test('伺服器聲音失敗：改用備援聲音念那句，不報錯', async () => {
+  const backup = [];
+  const { call, rec, player, log } = setup({
+    ask: async () => '第一句。第二句。',
+    speak: async (s) => { if (s === '第一句。') throw new Error('合成失敗'); return `audio:${s}`; },
+    fallbackSpeak: async (s) => { backup.push(s); },
+  });
+  call.mainButton();
+  rec.say('你好');
+  await tick(80);
+  assert.deepEqual(backup, ['第一句。']);
+  assert.deepEqual(player.played, ['audio:第二句。']);
+  assert.deepEqual(log.errors, []);
+  call.endCall();
+});
+
+test('關掉自動朗讀：答案只顯示不播放，打開後下一個答案照念', async () => {
+  const { call, rec, player, log } = setup({ autoRead: false });
+  call.mainButton();
+  rec.say('甲');
+  await tick(80);
+  assert.equal(log.answers.length, 1);
+  assert.deepEqual(player.played, []);
+  call.setAutoRead(true);
+  assert.equal(call.autoRead, true);
+  rec.say('乙');
+  await tick(80);
+  assert.deepEqual(player.played, ['audio:答:乙。']);
+  call.endCall();
 });
