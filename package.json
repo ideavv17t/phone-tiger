@@ -1,0 +1,13 @@
+{
+  "name": "phone-tiger",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "手機小虎：手機語音網頁",
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.mjs\""
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
