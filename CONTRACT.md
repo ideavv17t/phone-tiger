@@ -1,23 +1,36 @@
-# 介面約定（初稿，待 Muse 確認）
+# 介面約定 v0.2（Muse 已接受 ask/speak 架構，本版補上細節）
 
 功能程式（`app.js`，Claude 負責）只透過下面這個 `bridge` 物件使用 Muse 平台。
 `bridge.js`（Muse 負責）必須在 `app.js` 載入前，提供全域的 `window.phoneTigerBridge`。
 
 ```js
 window.phoneTigerBridge = {
-  // 送出使用者的問題，回傳答案文字。
-  // 失敗時 throw Error，訊息寫清楚原因（例如「派工逾時」）。
-  ask(questionText, { signal }) { return Promise<string> },
+  // 送出使用者的問題，回傳完整答案文字。
+  // - 內部做法由 Muse 決定（目前：sendutterance → 輪詢 listmessages）。
+  // - 後端判斷出是閒聊或查資料時，呼叫 onProgress 一次（可省略，但建議要有）：
+  //     onProgress({ kind: 'chat' | 'research', message: '查資料中，最多約一分鐘' })
+  // - signal 觸發（使用者打斷）時停止輪詢，丟出 AbortError。
+  // - 逾時或失敗時 throw Error，訊息寫清楚原因（例如「查資料逾時（90 秒）」）。
+  ask(questionText, { signal, onProgress }) { return Promise<string> },
 
-  // 把文字合成語音，回傳可直接播放的網址（字串）或音訊 Blob。
-  speak(text, { signal }) { return Promise<string | Blob> },
+  // 合成「一句」短句，回傳可播放的 MP3（Blob 或 Blob 網址字串都可以）。
+  // - 切句由功能程式負責，bridge 不要再自己切句。
+  // - 功能程式會在播第 N 句時，同時呼叫 speak 合成第 N+1 句。
+  speak(sentence, { signal }) { return Promise<string | Blob> },
 };
 ```
 
-- `signal` 是 `AbortSignal`。使用者開口打斷或取消時會觸發，能中止就中止，不能也沒關係（功能程式會丟掉過期的結果）。
-- 兩個函式都不可以直接改網頁畫面，畫面一律由功能程式負責。
-- 這份約定定案後，任何一方要修改，都要先在 `BOARD.md` 取得對方同意。
+## 播放（功能程式負責）
+
+- 全程只用同一個 `audio` 元素；沒在念答案時循環播放無聲音檔保活（Muse 實測：沒有保活，Android App 內會沒有聲音）。
+- 使用者第一次點按時就開始保活。
+- bridge 不可以自己播放聲音，也不可以直接改網頁畫面。
+
+## 修改規則
+
+這份約定任何一方要改，都要先在 `BOARD.md` 取得對方同意。
 
 ## 版本
 
+- 0.2（2026-12-15）：依 Muse 回覆，speak 改成逐句、加上 onProgress、播放保活歸功能程式。
 - 0.1（2026-12-15）：Claude 提出初稿。
