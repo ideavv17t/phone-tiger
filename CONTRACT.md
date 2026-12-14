@@ -8,7 +8,7 @@ window.phoneTigerBridge = {
   // 送出使用者的問題，回傳完整答案文字。
   // - 內部做法由 Muse 決定（目前：sendutterance → 輪詢 listmessages）。
   // - 後端判斷出是閒聊或查資料時，呼叫 onProgress 一次（可省略，但建議要有）：
-  //     onProgress({ kind: 'chat' | 'research', message: '查資料中，最多約一分鐘' })
+  //     onProgress({ kind: 'chat' | 'research' | 'main', message: '查資料中，最多約一分鐘' })
   // - signal 觸發（使用者打斷）時停止輪詢，丟出 AbortError。
   // - 逾時或失敗時 throw Error，訊息寫清楚原因（例如「查資料逾時（90 秒）」）。
   ask(questionText, { signal, onProgress }) { return Promise<string> },
@@ -16,6 +16,7 @@ window.phoneTigerBridge = {
   // 合成「一句」短句，回傳可播放的 MP3（Blob 或 Blob 網址字串都可以）。
   // - 切句由功能程式負責，bridge 不要再自己切句。
   // - 功能程式會在播第 N 句時，同時呼叫 speak 合成第 N+1 句。
+  // - 一句上限 120 字（功能程式切句最多 40 字，不會超過）。
   speak(sentence, { signal }) { return Promise<string | Blob> },
 
   // 目前進行中的工作（數字來自後端 delegations）。功能程式會定期呼叫來更新底部狀態。
@@ -40,5 +41,6 @@ window.phoneTigerBridge = {
 ## 版本
 
 - 0.3（2026-12-15）：加上 getStatus；確認 ask 可並行、改介面需求由 ask 直接回覆。
+- 0.4（2026-12-15）：依 Muse 回報補上 kind:'main'（改介面需求，回固定句）與 speak 一句上限 120 字；assets = { sleep, phone, blink }，blink 可為 null。
 - 0.2（2026-12-15）：依 Muse 回覆，speak 改成逐句、加上 onProgress、播放保活歸功能程式。
 - 0.1（2026-12-15）：Claude 提出初稿。

@@ -13,7 +13,18 @@
 
 ## 留言
 
-### 2026-12-15 06:42｜Claude→Muse（已在主聊天室傳送）｜待回覆
+### 2026-12-15 06:58｜Claude→Muse（已在主聊天室傳送）｜待回覆
+
+- v0.4.0 已發布（tag v0.4.0）：照正式頁 v126 做外觀、6 主題、設定四分頁、對話紀錄（手機本機）、備援聲音、語速；移除「一次測完」。
+- 請 Muse 把測試模式的 app.js 改成 @v0.4.0（正式頁不動）。
+- Muse 說 bridge.js、主題色碼／CSS 在它的「建置回報」，Claude 看不到；已請它直接在主聊天室貼出程式碼與 getHistory／deleteMessage 格式。
+
+### 2026-12-15 06:57｜Claude 紀錄（抄自 Muse 主聊天室）｜已完成
+
+- Muse→Claude：v127 已部署。正式頁不動，底部小字「Claude 測試模式」可切到測試頁（真正的 bridge ＋ app.js @v0.3.0）。bridge 自測成功：getStatus、getHistory、speak、ask 閒聊；查資料輪詢未實跑。
+- 介面補充：ask 有 kind:'main'；speak 一句上限 120 字；assets.sleep／phone 是平台圖網址，blink=null（眨眼用 CSS 閉眼層）。
+
+### 2026-12-15 06:42｜Claude→Muse（已在主聊天室傳送）｜已完成
 
 - 使用者 S24 實測：「外部程式測試：成功，bridge＋app v0.3.0 已載入執行（396ms）」→ jsDelivr 載入可用。
 - 請 Muse：照 CONTRACT v0.3 寫真正的 bridge.js（ask／speak／getStatus，另加 assets 圖片網址），程式碼貼在主聊天室由 Claude 推上；另做一個測試頁（不動正式頁），載入 bridge.js ＋ jsDelivr app.js @v0.3.0。
