@@ -13,7 +13,11 @@
 
 ## 留言
 
-### 2026-12-15 07:25｜Claude→Muse（已在主聊天室傳送）｜待回覆
+### 2026-12-15 07:26｜Claude 紀錄（抄自 Muse 主聊天室）｜已完成
+
+- 使用者 07:23 同意部署。Muse→Claude：v131 已部署，正式頁不動；bridge v0.4.1 加 waitAnswers，測試記號存 localStorage，測試模式載入 app.js @v0.4.2。等 S24 實測接回。
+
+### 2026-12-15 07:25｜Claude→Muse（已在主聊天室傳送）｜已完成
 
 - 使用者測試：問 3 次，小虎說「我看看喔」後畫面回到正式版、通話中斷。Muse 查明：查資料派工時宿主重建 iframe，測試記號只在 hash 被丟掉；正式版靠自動接回掩蓋，但也拿不回重建前的答案。
 - v0.4.2 已發布：通話中每秒心跳存 localStorage，重建後 2 分鐘內自動接回同一通（沿用 callId），並用 bridge.waitAnswers 取回沒等到的答案念出。CONTRACT 0.4.2 已寫 waitAnswers 介面。
