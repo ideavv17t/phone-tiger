@@ -307,7 +307,9 @@ export function startApp(root, bridge, deps = {}) {
 
   const resumer = deps.resumer ?? createResumer();
   const resumeCtrl = new AbortController();
-  setInterval(() => { if (call.inCall) resumer.beat({ callId: call.session, pending: call.pending }); }, 1000);
+  let recovering = 0; // 接回後還在取回重建前答案時算 1，避免再次重建時漏掉那個答案
+  const waiting = (n = call.pending) => n + recovering;
+  setInterval(() => { if (call.inCall) resumer.beat({ callId: call.session, pending: waiting() }); }, 1000);
   const player = deps.player ?? createAudioPlayer();
   const recognizer = deps.recognizer === undefined ? createBrowserRecognizer() : deps.recognizer;
   const backup = deps.fallbackVoice ?? createFallbackVoice(() => settings);
@@ -374,7 +376,7 @@ export function startApp(root, bridge, deps = {}) {
         setAvatar(on ? 'phone' : 'sleep');
         ui.end.classList.toggle('pt-on', on);
         ui.type.hidden = on;
-        if (on) { history.startCall(); resumer.beat({ callId: call.session, pending: call.pending }); } else { history.endCall(); resumer.clear(); resumeCtrl.abort(); setCaption(''); ui.info.textContent = ''; }
+        if (on) { history.startCall(); resumer.beat({ callId: call.session, pending: waiting() }); } else { history.endCall(); resumer.clear(); resumeCtrl.abort(); setCaption(''); ui.info.textContent = ''; }
       },
       caption(text) { setCaption(`<span class="pt-live">${esc(text)}</span>`); ui.caption.scrollTop = ui.caption.scrollHeight; },
       question(text) { setCaption(esc(text)); history.add('user', text); },
@@ -394,7 +396,7 @@ export function startApp(root, bridge, deps = {}) {
       pending(n) {
         refreshBusy();
         // 送出問題當下就記：平台一派工就可能重建頁面，等每秒心跳會來不及
-        if (call?.inCall) resumer.beat({ callId: call.session, pending: n });
+        if (call?.inCall) resumer.beat({ callId: call.session, pending: waiting(n) });
       },
       mute(m) { ui.mute.innerHTML = m ? ICON.muted : ICON.speaker; },
       error(err) { showError(err.message); },
@@ -612,9 +614,11 @@ export function startApp(root, bridge, deps = {}) {
   // 平台查資料時會重建頁面：2 分鐘內的通話自動接回，並取回重建前沒等到的答案
   const back = resumer.pendingResume();
   if (back) {
+    recovering = 1;
     call.startCall({ resume: back.callId });
     recoverAnswers({ bridge, callId: back.callId, since: back.since, spoken: back.spoken, deliver: (a) => call.deliver(a), signal: resumeCtrl.signal })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => { recovering = 0; });
   } else {
     autoStart();
   }
