@@ -7,7 +7,7 @@ import { createHistory, createRemoteHistory, callSummary, dayKey, hhmm } from '.
 import { createResumer, recoverAnswers } from './resume.js';
 
 export { createCall, CALL, splitSentences };
-export const VERSION = '0.4.2';
+export const VERSION = '0.4.3';
 export const UPDATED = '2026/12/15';
 
 const SETTINGS_KEY = 'phoneTiger.settings';
@@ -378,7 +378,7 @@ export function startApp(root, bridge, deps = {}) {
       },
       caption(text) { setCaption(`<span class="pt-live">${esc(text)}</span>`); ui.caption.scrollTop = ui.caption.scrollHeight; },
       question(text) { setCaption(esc(text)); history.add('user', text); },
-      filler(text) { history.add('tiger', text); },
+      filler(text) { history.add('tiger', text); resumer.spoke(text); },
       answer(text) {
         history.add('tiger', text);
         resumer.spoke(text);
@@ -391,7 +391,11 @@ export function startApp(root, bridge, deps = {}) {
         ui.info.textContent = `正在念第 ${index + 1} / 共 ${total} 句`;
       },
       progress(info) { if (info?.message) ui.info.textContent = info.message; },
-      pending() { refreshBusy(); },
+      pending(n) {
+        refreshBusy();
+        // 送出問題當下就記：平台一派工就可能重建頁面，等每秒心跳會來不及
+        if (call?.inCall) resumer.beat({ callId: call.session, pending: n });
+      },
       mute(m) { ui.mute.innerHTML = m ? ICON.muted : ICON.speaker; },
       error(err) { showError(err.message); },
     },

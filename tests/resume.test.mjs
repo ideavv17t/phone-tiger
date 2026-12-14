@@ -31,6 +31,13 @@ test('接回：2 分鐘內重建頁面接回同一通；掛斷或太久不接回
   c.beat({ callId: 'c2', pending: 0 });
   c.clear();
   assert.equal(createResumer({ storage: store, now: () => t }).pendingResume(), null);
+
+  // 重建比記錄快：沒記到在等的問題，也往回找 15 秒
+  t = 3_000_000;
+  const d = createResumer({ storage: store, now: () => t });
+  d.beat({ callId: 'c3', pending: 0 });
+  t += 800;
+  assert.equal(createResumer({ storage: store, now: () => t }).pendingResume().since, 3_000_000 - 15000);
 });
 
 test('取回答案：念出重建前沒等到的答案、已念過的不重念、查資料都完成就停', async () => {

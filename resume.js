@@ -36,7 +36,9 @@ export function createResumer({ storage, now = () => Date.now() } = {}) {
       const v = read();
       if (!v?.callId || typeof v.at !== 'number' || now() - v.at > RESUME_MAX_AGE) return null;
       live = { ...v, spoken: Array.isArray(v.spoken) ? v.spoken : [] };
-      return { callId: v.callId, since: v.pendingSince, spoken: live.spoken };
+      // 沒記到「有問題在等」也往回找 15 秒，防重建比記錄還快；念過的答案會被濾掉
+      const since = typeof v.pendingSince === 'number' ? v.pendingSince : v.at - 15000;
+      return { callId: v.callId, since, spoken: live.spoken };
     },
   };
 }
