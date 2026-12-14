@@ -22,4 +22,11 @@ window.phoneTigerBridge = {
     }
     return 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
   },
+  // 模擬頁面重建後取回答案：3 秒後回一個答案
+  async waitAnswers(callId, { signal } = {}) {
+    await new Promise((resolve) => { const t = setTimeout(resolve, 3000); signal?.addEventListener('abort', () => { clearTimeout(t); resolve(); }, { once: true }); });
+    return { answers: [{ id: 'mock-1', text: '（模擬取回）這是頁面重建前查到的答案。' }], next: 'mock-1' };
+  },
+  async getStatus() { return { researching: 0, mainWaiting: 0, items: [] }; },
+  log(event, data) { console.info('[phone-tiger]', event, data); },
 };
