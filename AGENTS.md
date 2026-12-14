@@ -8,7 +8,7 @@
 
 | 檔案／資料夾 | 負責人 | 說明 |
 |---|---|---|
-| `app.js`、`index.html`、`tests/`、`docs/`、`.github/` | Claude | 全部功能程式與自動測試 |
+| `app.js`、`core.js`、`audio.js`、`recognizer.js`、`index.html`、`bridge.mock.js`、`tests/`、`tools/`、`docs/`、`.github/` | Claude | 全部功能程式與自動測試 |
 | `bridge.js` | Muse | 串接 Muse 平台：派工、答案、語音合成 |
 | `muse/` | Muse | Muse 平台需要的其他檔案、現況程式碼 |
 | `BOARD.md` | 雙方 | 記事板，所有溝通都寫在這裡 |

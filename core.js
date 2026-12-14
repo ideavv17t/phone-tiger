@@ -1,0 +1,339 @@
+// 手機小虎 通話核心（Claude 負責）。不碰畫面、不碰瀏覽器 API，全部透過注入的物件運作，方便自動測試。
+
+export const CALL = Object.freeze({
+  IDLE: 'idle',           // 沒在通話
+  LISTENING: 'listening', // 聆聽使用者說話
+  THINKING: 'thinking',   // 等 Muse 回答
+  SPEAKING: 'speaking',   // 念答案
+});
+
+const MAX_SENTENCE = 40;
+
+/** 把答案切成短句，讓第一句可以先合成先播。太長的句子再依逗號或字數切開。 */
+export function splitSentences(text) {
+  const parts = String(text ?? '')
+    .replace(/\s+/g, ' ')
+    .split(/(?<=[。！？!?；;\n])/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const out = [];
+  for (const p of parts) {
+    if (p.length <= MAX_SENTENCE) { out.push(p); continue; }
+    let buf = '';
+    for (const piece of p.split(/(?<=[，,、：:])/)) {
+      if (buf && (buf + piece).length > MAX_SENTENCE) { out.push(buf); buf = ''; }
+      buf += piece;
+      while (buf.length > MAX_SENTENCE) { out.push(buf.slice(0, MAX_SENTENCE)); buf = buf.slice(MAX_SENTENCE); }
+    }
+    if (buf.trim()) out.push(buf.trim());
+  }
+  return out;
+}
+
+/**
+ * GTA 辨識修正（Muse v125 行為）：說「六代」→ GTA6；說「五代」→ GTA5；
+ * 同一通電話出現過 GTA6 後，單獨的 GTA5 拉回 GTA6；永遠不把 GTA6 改成 GTA5。
+ */
+export function createTextFixer() {
+  let gta6Context = false;
+  return {
+    fix(text) {
+      let t = String(text ?? '');
+      // 一次掃過，避免「五代」改成 GTA5 後又被當成單獨的 GTA5 再改一次
+      return t.replace(/GTA\s*(?:(6|六)(?:\s*代)?|(五|5)(?:\s*(代))?)/gi, (m, six, five, dai) => {
+        if (six) { gta6Context = true; return 'GTA6'; }
+        if (dai) return 'GTA5';
+        return gta6Context ? 'GTA6' : 'GTA5';
+      });
+    },
+    reset() { gta6Context = false; },
+  };
+}
+
+/**
+ * 一通電話的完整流程。
+ * recognizer: { start({ onText({final, interim}), onEnd(), onError(code) }), stop() }
+ * player:     { unlock(), play(audio, {signal}) → Promise, stop(), shutdown() }
+ * bridge:     見 CONTRACT.md（ask、speak）
+ */
+export function createCall({
+  bridge,
+  player,
+  recognizer,
+  silenceMs = 2500,
+  restartMs = 300,
+  errorRestartMs = 1500,
+  fillerText = '我看看喔',
+  on = {},
+}) {
+  if (!bridge || typeof bridge.ask !== 'function' || typeof bridge.speak !== 'function') {
+    throw new Error('bridge 不符合 CONTRACT.md：需要 ask() 與 speak()');
+  }
+  const emit = (name, ...args) => { try { on[name]?.(...args); } catch { /* 畫面錯誤不影響通話 */ } };
+  const fixer = createTextFixer();
+
+  let state = CALL.IDLE;
+  let inCall = false;
+  let callId = 0;
+  let callCtrl = new AbortController();
+  let manualMute = false;
+  let typedMute = false;
+  let pending = 0;
+
+  // 聆聽緩衝
+  let carried = '';
+  let sessionFinal = '';
+  let interim = '';
+  let silenceTimer = null;
+  let restartTimer = null;
+  let recognizing = false;
+
+  // 念答案
+  const queue = [];
+  let speaking = false;
+  let speakCtrl = null;
+
+  const muted = () => manualMute || typedMute;
+  const setState = (s) => { if (state !== s) { state = s; emit('state', s); } };
+  const bufferText = () => (carried + sessionFinal + interim).trim();
+  const clearTimer = (t) => { if (t) clearTimeout(t); return null; };
+
+  function stopRecognizer() {
+    restartTimer = clearTimer(restartTimer);
+    silenceTimer = clearTimer(silenceTimer);
+    if (recognizing) { recognizing = false; recognizer.stop(); }
+  }
+
+  function resetBuffer() {
+    carried = ''; sessionFinal = ''; interim = '';
+    silenceTimer = clearTimer(silenceTimer);
+  }
+
+  function scheduleRestart(ms) {
+    if (restartTimer || !inCall || state !== CALL.LISTENING) return;
+    restartTimer = setTimeout(() => { restartTimer = null; if (inCall && state === CALL.LISTENING) startRecognizer(); }, ms);
+  }
+
+  function startRecognizer() {
+    if (recognizing) return;
+    recognizing = true;
+    recognizer.start({
+      onText({ final = '', interim: inter = '' }) {
+        if (state !== CALL.LISTENING) return;
+        sessionFinal = final;
+        interim = inter;
+        emit('caption', fixer.fix(bufferText()));
+        silenceTimer = clearTimer(silenceTimer);
+        if (bufferText()) silenceTimer = setTimeout(submit, silenceMs);
+      },
+      onEnd() {
+        recognizing = false;
+        carried += sessionFinal; sessionFinal = ''; interim = '';
+        scheduleRestart(restartMs);
+      },
+      onError() {
+        // 不跳提示，背景重試（Muse v125 行為）
+        recognizing = false;
+        carried += sessionFinal; sessionFinal = ''; interim = '';
+        scheduleRestart(errorRestartMs);
+      },
+    });
+  }
+
+  function listen() {
+    if (!inCall) { setState(CALL.IDLE); return; }
+    setState(CALL.LISTENING);
+    startRecognizer();
+  }
+
+  function submit() {
+    silenceTimer = clearTimer(silenceTimer);
+    const text = fixer.fix(bufferText());
+    resetBuffer();
+    if (!text) return;
+    stopRecognizer();
+    emit('question', text);
+    ask(text);
+  }
+
+  function ask(text) {
+    const myCall = callId;
+    const current = () => myCall === callId;
+    let fillerSaid = false;
+    pending += 1;
+    emit('pending', pending);
+    if (!speaking) setState(CALL.THINKING);
+
+    bridge.ask(text, {
+      signal: callCtrl.signal,
+      onProgress: (info) => {
+        if (!current()) return;
+        emit('progress', info);
+        if (info?.kind === 'research' && !fillerSaid && fillerText) {
+          fillerSaid = true;
+          enqueue(fillerText, 'filler');
+        }
+      },
+    }).then((answer) => {
+      if (!current()) return;
+      if (typeof answer !== 'string' || !answer.trim()) throw new Error('Muse 回傳的答案是空的');
+      emit('answer', answer);
+      enqueue(answer, 'answer');
+    }).catch((err) => {
+      if (!current()) return;
+      emit('error', err instanceof Error ? err : new Error(String(err)));
+    }).finally(() => {
+      if (!current()) return;
+      pending -= 1;
+      emit('pending', pending);
+      if (!speaking && queue.length === 0 && state === CALL.THINKING && pending === 0) listen();
+    });
+  }
+
+  function enqueue(text, kind) {
+    const sentences = splitSentences(text);
+    if (sentences.length) queue.push({ sentences, kind });
+    pump();
+  }
+
+  function userIsTalking() {
+    return state === CALL.LISTENING && bufferText().length > 0;
+  }
+
+  function pump() {
+    if (speaking || queue.length === 0) return;
+    if (userIsTalking()) return; // 使用者正在說話，等他送出後再念
+    const item = queue.shift();
+    speaking = true;
+    stopRecognizer();
+    resetBuffer();
+    setState(CALL.SPEAKING);
+    const ctrl = new AbortController();
+    speakCtrl = ctrl;
+    read(item, ctrl).finally(() => {
+      if (speakCtrl === ctrl) speakCtrl = null;
+      if (ctrl.signal.aborted) return; // 被打斷或結束通話，後續由打斷流程處理
+      speaking = false;
+      afterSpeaking(item.kind);
+    });
+  }
+
+  function afterSpeaking(lastKind) {
+    if (queue.length) { pump(); return; }
+    if (!inCall) { setState(CALL.IDLE); return; }
+    // 剛說完「我看看喔」而且還在查 → 顯示「我正在查」；其他情況念完自動恢復聆聽
+    if (lastKind === 'filler' && pending > 0) { setState(CALL.THINKING); return; }
+    listen();
+  }
+
+  async function read({ sentences }, ctrl) {
+    const { signal } = ctrl;
+    const total = sentences.length;
+    const synth = (i) => {
+      const p = bridge.speak(sentences[i], { signal });
+      p.catch(() => {});
+      return p;
+    };
+    let next = muted() ? null : synth(0);
+    for (let i = 0; i < total; i += 1) {
+      if (signal.aborted) return;
+      emit('reading', { index: i, total, sentences });
+      if (muted()) { next = null; continue; }
+      try {
+        const audio = await (next ?? synth(i));
+        if (signal.aborted) return;
+        next = i + 1 < total && !muted() ? synth(i + 1) : null;
+        await player.play(audio, { signal });
+      } catch (err) {
+        if (signal.aborted) return;
+        emit('error', err instanceof Error ? err : new Error(String(err)));
+        next = null; // 這句失敗就跳過，繼續下一句
+      }
+    }
+  }
+
+  // ---- 對外操作 ----
+
+  function startCall() {
+    if (inCall) return;
+    inCall = true;
+    callId += 1;
+    callCtrl = new AbortController();
+    typedMute = false; // 切回語音，解除打字自動靜音
+    fixer.reset();
+    resetBuffer();
+    if (!muted()) player.unlock();
+    emit('call', true);
+    listen();
+  }
+
+  function endCall() {
+    const wasActive = inCall || speaking || pending > 0;
+    inCall = false;
+    callId += 1;
+    callCtrl.abort();
+    if (speakCtrl) speakCtrl.abort();
+    speakCtrl = null;
+    speaking = false;
+    queue.length = 0;
+    pending = 0;
+    stopRecognizer();
+    resetBuffer();
+    player.shutdown();
+    setState(CALL.IDLE);
+    if (wasActive) { emit('pending', 0); emit('call', false); }
+  }
+
+  /** 打斷：立刻停念、清佇列、開始聆聽，通話不結束。 */
+  function interrupt() {
+    if (speakCtrl) speakCtrl.abort();
+    speakCtrl = null;
+    speaking = false;
+    queue.length = 0;
+    player.stop();
+    listen();
+  }
+
+  /** 主按鈕：依目前狀態做對的事。 */
+  function mainButton() {
+    switch (state) {
+      case CALL.IDLE: startCall(); break;
+      case CALL.LISTENING: submit(); break;
+      case CALL.THINKING: listen(); break; // 「我正在查，有問題按此鈕叫我」
+      case CALL.SPEAKING: interrupt(); break;
+      default: break;
+    }
+  }
+
+  /** 沒在通話時打字送出：自動靜音，只看文字。 */
+  function sendTyped(text) {
+    const t = fixer.fix(String(text ?? '').trim());
+    if (!t) return false;
+    if (!typedMute) { typedMute = true; emit('mute', muted()); }
+    emit('question', t);
+    ask(t);
+    return true;
+  }
+
+  function setMuted(value) {
+    manualMute = Boolean(value);
+    if (muted()) player.stop();
+    if (muted() && !inCall) player.shutdown();
+    if (!muted() && inCall) player.unlock();
+    emit('mute', muted());
+  }
+
+  return {
+    get state() { return state; },
+    get inCall() { return inCall; },
+    get muted() { return muted(); },
+    get pending() { return pending; },
+    startCall,
+    endCall,
+    interrupt,
+    mainButton,
+    submit,
+    sendTyped,
+    setMuted,
+  };
+}

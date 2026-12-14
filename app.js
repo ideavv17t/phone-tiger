@@ -1,240 +1,136 @@
-// 手機小虎 功能程式（Claude 負責）。只透過 window.phoneTigerBridge 使用 Muse 平台，見 CONTRACT.md。
+// 手機小虎 畫面（Claude 負責）。只透過 window.phoneTigerBridge 使用 Muse 平台，見 CONTRACT.md。
+import { createCall, CALL, splitSentences } from './core.js';
+import { createAudioPlayer } from './audio.js';
+import { createBrowserRecognizer } from './recognizer.js';
 
-export const STATES = Object.freeze({
-  IDLE: 'idle',
-  LISTENING: 'listening',
-  THINKING: 'thinking',
-  SPEAKING: 'speaking',
-});
+export { createCall, CALL, splitSentences };
+export const VERSION = '0.3.0';
 
-const MAX_SENTENCE = 40;
+const AUTO_START_KEY = 'phoneTiger.autoStart';
 
-/** 把答案切成短句，讓第一句可以先合成先播。太長的句子再依逗號或字數切開。 */
-export function splitSentences(text) {
-  const parts = String(text ?? '')
-    .replace(/\s+/g, ' ')
-    .split(/(?<=[。！？!?；;\n])/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-  const out = [];
-  for (const p of parts) {
-    if (p.length <= MAX_SENTENCE) { out.push(p); continue; }
-    let buf = '';
-    for (const piece of p.split(/(?<=[，,、：:])/)) {
-      if (buf && (buf + piece).length > MAX_SENTENCE) { out.push(buf); buf = ''; }
-      buf += piece;
-      while (buf.length > MAX_SENTENCE) { out.push(buf.slice(0, MAX_SENTENCE)); buf = buf.slice(MAX_SENTENCE); }
-    }
-    if (buf.trim()) out.push(buf.trim());
-  }
-  return out;
+const CSS = `
+#phone-tiger{--bg:#F2F2F2;--card:#fff;--text:#1C1C1E;--sub:#6E6E73;--accent:#0A84FF;--line:#ECECEC;
+  font-family:-apple-system,"Segoe UI","Microsoft JhengHei",sans-serif;color:var(--text);background:var(--bg);
+  max-width:480px;margin:0 auto;padding:16px;box-sizing:border-box;min-height:100vh;display:flex;flex-direction:column;gap:12px}
+#phone-tiger *{box-sizing:border-box}
+.pt-top{display:flex;justify-content:space-between;align-items:center}
+.pt-icon{border:0;background:none;font-size:24px;padding:4px 8px}
+.pt-avatar{font-size:72px;text-align:center;line-height:1}
+.pt-status{text-align:center;font-size:18px;font-weight:600}
+.pt-caption{background:var(--card);border-radius:16px;padding:16px;min-height:120px;max-height:40vh;overflow-y:auto;font-size:18px;line-height:1.7}
+.pt-caption .pt-now{background:#E8F3FF;border-radius:6px}
+.pt-caption .pt-live{color:var(--accent)}
+.pt-info{text-align:center;color:var(--sub);font-size:14px;min-height:1.4em}
+.pt-main{width:100%;min-height:96px;border:0;border-radius:16px;background:var(--accent);color:#fff;font-size:20px;font-weight:600}
+.pt-main[data-state="thinking"]{background:#6E6E73}
+.pt-main[data-state="speaking"]{background:#FF9F0A}
+.pt-end{width:100%;min-height:48px;border:0;border-radius:12px;background:#D1D1D6;color:#fff;font-size:17px}
+.pt-end.pt-on{background:#FF3B30}
+.pt-type{display:flex;gap:8px}
+.pt-type input{flex:1;min-height:44px;border:1px solid #D1D1D6;border-radius:12px;padding:0 12px;font-size:16px}
+.pt-type button{min-width:72px;border:0;border-radius:12px;background:var(--accent);color:#fff;font-size:16px}
+.pt-auto{color:var(--sub);font-size:14px;display:flex;gap:6px;align-items:center;justify-content:center}
+.pt-error{color:#B3261E;text-align:center;font-size:14px;min-height:1.2em}
+.pt-dots::after{content:'';animation:pt-dots 1.2s steps(4) infinite}
+@keyframes pt-dots{0%{content:''}25%{content:'.'}50%{content:'..'}75%{content:'...'}}
+`;
+
+const LABELS = {
+  [CALL.IDLE]: '開始通話',
+  [CALL.LISTENING]: '聆聽中',
+  [CALL.THINKING]: '我正在查，有問題按此鈕叫我',
+  [CALL.SPEAKING]: '打斷，換我說',
+};
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-/**
- * 對話核心：管理「待機 → 聽 → 想 → 說 → 待機」。
- * 每一輪有編號；被打斷或過期的結果一律丟掉，避免舊答案蓋掉新答案。
- * 答案逐句合成：播第 N 句時，同時先合成第 N+1 句。
- */
-export function createConversation({
-  bridge,
-  play,
-  stopPlayback = () => {},
-  onState = () => {},
-  onAnswer = () => {},
-  onProgress = () => {},
-  onError = () => {},
-}) {
-  if (!bridge || typeof bridge.ask !== 'function' || typeof bridge.speak !== 'function') {
-    throw new Error('bridge 不符合 CONTRACT.md：需要 ask() 與 speak()');
+export function startApp(root, bridge, deps = {}) {
+  if (!document.getElementById('pt-style')) {
+    const style = document.createElement('style');
+    style.id = 'pt-style';
+    style.textContent = CSS;
+    document.head.appendChild(style);
   }
-  let state = STATES.IDLE;
-  let turn = 0;
-  let controller = null;
-
-  const setState = (next) => {
-    if (state !== next) {
-      state = next;
-      onState(next);
-    }
-  };
-
-  function interrupt() {
-    turn += 1;
-    if (controller) controller.abort();
-    controller = null;
-    stopPlayback();
-    setState(STATES.IDLE);
-  }
-
-  function startListening() {
-    interrupt();
-    setState(STATES.LISTENING);
-  }
-
-  async function handleUtterance(text) {
-    const question = String(text ?? '').trim();
-    interrupt();
-    if (!question) return { status: 'empty' };
-
-    const myTurn = turn;
-    const ctrl = new AbortController();
-    const { signal } = ctrl;
-    controller = ctrl;
-    const isCurrent = () => myTurn === turn;
-
-    try {
-      setState(STATES.THINKING);
-      const answer = await bridge.ask(question, {
-        signal,
-        onProgress: (info) => { if (isCurrent()) onProgress(info); },
-      });
-      if (!isCurrent()) return { status: 'stale' };
-      if (typeof answer !== 'string' || !answer.trim()) throw new Error('Muse 回傳的答案是空的');
-      onAnswer(answer);
-
-      const sentences = splitSentences(answer);
-      const synth = (i) => {
-        const p = bridge.speak(sentences[i], { signal });
-        p.catch(() => {}); // 先合成的句子若用不到，不要變成未處理錯誤
-        return p;
-      };
-      let next = synth(0);
-      for (let i = 0; i < sentences.length; i += 1) {
-        const audio = await next;
-        if (!isCurrent()) return { status: 'stale' };
-        next = i + 1 < sentences.length ? synth(i + 1) : null;
-        setState(STATES.SPEAKING);
-        await play(audio, { signal });
-        if (!isCurrent()) return { status: 'stale' };
-      }
-      setState(STATES.IDLE);
-      return { status: 'done', answer };
-    } catch (err) {
-      if (!isCurrent()) return { status: 'stale' };
-      setState(STATES.IDLE);
-      onError(err instanceof Error ? err : new Error(String(err)));
-      return { status: 'error', error: err };
-    } finally {
-      if (controller === ctrl) controller = null;
-    }
-  }
-
-  return {
-    get state() { return state; },
-    startListening,
-    handleUtterance,
-    interrupt,
-  };
-}
-
-// ---- 以下只在瀏覽器執行 ----
-
-// 0.5 秒的無聲 WAV，用來讓播放通道一直開著（Muse 實測：沒有保活，Android App 內會播不出聲音）。
-function silentWavUrl() {
-  const rate = 8000;
-  const samples = rate / 2;
-  const buf = new ArrayBuffer(44 + samples);
-  const v = new DataView(buf);
-  const w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
-  w(0, 'RIFF'); v.setUint32(4, 36 + samples, true); w(8, 'WAVE'); w(12, 'fmt ');
-  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-  v.setUint32(24, rate, true); v.setUint32(28, rate, true); v.setUint16(32, 1, true);
-  v.setUint16(34, 8, true); w(36, 'data'); v.setUint32(40, samples, true);
-  for (let i = 0; i < samples; i += 1) v.setUint8(44 + i, 128);
-  return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
-}
-
-/** 全程只用一個 audio 元素：沒在念答案時循環播放無聲音檔保活。 */
-export function createAudioPlayer() {
-  const el = new Audio();
-  el.preload = 'auto';
-  const silent = silentWavUrl();
-  let current = null; // { resolve, url, revoke }
-
-  const keepAlive = () => {
-    el.loop = true;
-    el.src = silent;
-    el.play().catch(() => {});
-  };
-
-  const finish = () => {
-    if (!current) return;
-    const c = current;
-    current = null;
-    if (c.revoke) URL.revokeObjectURL(c.url);
-    keepAlive();
-    c.resolve();
-  };
-
-  el.addEventListener('ended', () => { if (current) finish(); });
-  el.addEventListener('error', () => { if (current) finish(); });
-
-  return {
-    /** 必須在使用者點按時呼叫一次，手機才允許之後自動播放。 */
-    unlock() { if (!el.src || el.src !== silent) keepAlive(); },
-    play(audio, { signal } = {}) {
-      return new Promise((resolve) => {
-        finish();
-        const revoke = typeof audio !== 'string';
-        const url = revoke ? URL.createObjectURL(audio) : audio;
-        current = { resolve, url, revoke };
-        signal?.addEventListener('abort', finish, { once: true });
-        el.loop = false;
-        el.src = url;
-        el.play().catch(finish);
-      });
-    },
-    stop() { finish(); },
-  };
-}
-
-export function startApp(root, bridge) {
-  const label = { idle: '按一下開始說話', listening: '聆聽中…', thinking: '思考中…', speaking: '回答中（按一下打斷）' };
   root.innerHTML = `
-    <button id="pt-talk" type="button"></button>
-    <p id="pt-progress" aria-live="polite"></p>
-    <p id="pt-answer" aria-live="polite"></p>
-    <p id="pt-error" role="alert" hidden></p>`;
-  const btn = root.querySelector('#pt-talk');
-  const progressEl = root.querySelector('#pt-progress');
-  const answerEl = root.querySelector('#pt-answer');
-  const errorEl = root.querySelector('#pt-error');
-  const player = createAudioPlayer();
+    <div class="pt-top"><span></span><button class="pt-icon" data-pt="mute" type="button" aria-label="靜音切換">🔊</button></div>
+    <div class="pt-avatar" data-pt="avatar" aria-hidden="true">😴</div>
+    <div class="pt-status" data-pt="status">小虎打瞌睡</div>
+    <div class="pt-caption" data-pt="caption" aria-live="polite"></div>
+    <div class="pt-info" data-pt="info"></div>
+    <button class="pt-main" data-pt="main" type="button">開始通話</button>
+    <button class="pt-end" data-pt="end" type="button" disabled>結束通話</button>
+    <form class="pt-type" data-pt="type"><input data-pt="input" type="text" placeholder="打字問小虎" enterkeyhint="send"><button type="submit">送出</button></form>
+    <label class="pt-auto"><input data-pt="auto" type="checkbox">打開捷徑就直接開始通話</label>
+    <div class="pt-error" data-pt="error" role="alert"></div>
+    <div class="pt-info" data-pt="pending"></div>`;
+  const $ = (k) => root.querySelector(`[data-pt="${k}"]`);
+  const ui = {
+    mute: $('mute'), avatar: $('avatar'), status: $('status'), caption: $('caption'), info: $('info'),
+    main: $('main'), end: $('end'), type: $('type'), input: $('input'), auto: $('auto'), error: $('error'), pending: $('pending'),
+  };
 
-  const convo = createConversation({
+  const player = deps.player ?? createAudioPlayer();
+  const recognizer = deps.recognizer ?? createBrowserRecognizer();
+  let errorTimer = null;
+  const showError = (msg) => {
+    ui.error.textContent = msg;
+    clearTimeout(errorTimer);
+    errorTimer = setTimeout(() => { ui.error.textContent = ''; }, 10000);
+  };
+
+  const call = createCall({
     bridge,
-    play: player.play,
-    stopPlayback: player.stop,
-    onState: (s) => {
-      btn.textContent = label[s];
-      btn.dataset.state = s;
-      if (s !== STATES.THINKING) progressEl.textContent = '';
+    player,
+    recognizer: recognizer ?? { start: (h) => h.onError('unsupported'), stop() {} },
+    on: {
+      state(s) {
+        ui.main.dataset.state = s;
+        if (s !== CALL.SPEAKING) ui.caption.querySelector('.pt-now')?.classList.remove('pt-now');
+        ui.main.innerHTML = s === CALL.LISTENING ? `<span class="pt-dots">${LABELS[s]}</span>` : esc(LABELS[s]);
+        if (s === CALL.LISTENING) ui.info.textContent = '說完停一下會自動送出，也可以按按鈕立即送出';
+        else if (s === CALL.THINKING) ui.info.innerHTML = '<span class="pt-dots">我在想</span>';
+        else if (s === CALL.IDLE) ui.info.textContent = '';
+      },
+      call(on) {
+        ui.status.textContent = on ? '小虎電話中' : '小虎打瞌睡';
+        ui.avatar.textContent = on ? '🐯📱' : '😴';
+        ui.end.disabled = !on;
+        ui.end.classList.toggle('pt-on', on);
+        ui.type.hidden = on;
+        if (!on) { ui.caption.textContent = ''; ui.info.textContent = ''; }
+      },
+      caption(text) { ui.caption.innerHTML = `<span class="pt-live">${esc(text)}</span>`; ui.caption.scrollTop = ui.caption.scrollHeight; },
+      question(text) { ui.caption.textContent = text; },
+      reading({ index, total, sentences }) {
+        ui.caption.innerHTML = sentences.map((s, i) => (i === index ? `<span class="pt-now">${esc(s)}</span>` : esc(s))).join('');
+        ui.caption.querySelector('.pt-now')?.scrollIntoView({ block: 'nearest' });
+        ui.info.textContent = `正在念第 ${index + 1} / 共 ${total} 句`;
+      },
+      progress(info) { if (info?.message) ui.info.textContent = info.message; },
+      pending(n) { ui.pending.textContent = n > 0 ? `查資料中 ${n} 件進行中` : ''; },
+      mute(m) { ui.mute.textContent = m ? '🔇' : '🔊'; },
+      error(err) { showError(err.message); },
     },
-    onProgress: (info) => { progressEl.textContent = info?.message ?? ''; },
-    onAnswer: (a) => { answerEl.textContent = a; errorEl.hidden = true; },
-    onError: (e) => { errorEl.textContent = e.message; errorEl.hidden = false; },
   });
-  btn.textContent = label.idle;
 
-  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  btn.addEventListener('click', () => {
-    player.unlock();
-    if (convo.state !== STATES.IDLE) { convo.interrupt(); return; }
-    if (!Recognition) {
-      const typed = window.prompt('這個瀏覽器不支援語音辨識，請輸入問題：');
-      if (typed) convo.handleUtterance(typed);
-      return;
-    }
-    const rec = new Recognition();
-    rec.lang = 'zh-TW';
-    rec.interimResults = false;
-    rec.onresult = (ev) => convo.handleUtterance(ev.results[0][0].transcript);
-    rec.onerror = (ev) => { convo.interrupt(); errorEl.textContent = `語音辨識失敗：${ev.error}`; errorEl.hidden = false; };
-    rec.onend = () => { if (convo.state === STATES.LISTENING) convo.interrupt(); };
-    convo.startListening();
-    rec.start();
+  ui.main.addEventListener('click', () => call.mainButton());
+  ui.end.addEventListener('click', () => call.endCall());
+  ui.mute.addEventListener('click', () => call.setMuted(!call.muted));
+  ui.type.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (call.sendTyped(ui.input.value)) ui.input.value = '';
   });
-  return convo;
+
+  try { ui.auto.checked = localStorage.getItem(AUTO_START_KEY) === '1'; } catch { /* 無法存設定 */ }
+  ui.auto.addEventListener('change', () => {
+    try { localStorage.setItem(AUTO_START_KEY, ui.auto.checked ? '1' : '0'); } catch { /* 無法存設定 */ }
+  });
+  if (!recognizer) showError('這個瀏覽器不支援語音辨識，請用打字');
+  if (ui.auto.checked && recognizer) call.startCall();
+
+  return call;
 }
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
