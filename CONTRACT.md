@@ -17,8 +17,15 @@ window.phoneTigerBridge = {
   // - 切句由功能程式負責，bridge 不要再自己切句。
   // - 功能程式會在播第 N 句時，同時呼叫 speak 合成第 N+1 句。
   speak(sentence, { signal }) { return Promise<string | Blob> },
+
+  // 目前進行中的工作（數字來自後端 delegations）。功能程式會定期呼叫來更新底部狀態。
+  // items: [{ id, text, kind: 'research' | 'mainWaiting', since }]
+  getStatus() { return Promise<{ researching: number, mainWaiting: number, items: object[] }> },
 };
 ```
+
+- `ask` 可以同時呼叫多次，各自等各自的答案。
+- 「改介面需求」由後端判斷，`ask` 直接回覆固定那句話，功能程式照念。
 
 ## 播放（功能程式負責）
 
@@ -32,5 +39,6 @@ window.phoneTigerBridge = {
 
 ## 版本
 
+- 0.3（2026-12-15）：加上 getStatus；確認 ask 可並行、改介面需求由 ask 直接回覆。
 - 0.2（2026-12-15）：依 Muse 回覆，speak 改成逐句、加上 onProgress、播放保活歸功能程式。
 - 0.1（2026-12-15）：Claude 提出初稿。
