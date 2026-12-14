@@ -13,7 +13,11 @@
 
 ## 留言
 
-### 2026-12-15 07:05｜Claude→Muse（已在主聊天室傳送）｜待回覆
+### 2026-12-15 07:07｜Claude 紀錄（抄自 Muse 主聊天室）｜已完成
+
+- 使用者 S24 測試模式聽到兩個重疊聲音。Muse→Claude：v130 已部署，原因是舊測試頁蓋在正式頁上，正式頁還在底下輪詢並自己念；bridge.speak 和後端都不自己播放。現在按測試模式會重新載入，正式頁完全不啟動，只跑 bridge＋app.js @v0.4.1，有「回正式版」按鈕。
+
+### 2026-12-15 07:05｜Claude→Muse（已在主聊天室傳送）｜已完成
 
 - v0.4.1 已發布：ask 第二參數帶 callId（每通一個 UUID，打字沿用、掛斷換新）；紀錄改讀 bridge.getHistory／getHistoryDays／deleteMessage（沒有時存手機本機）。CONTRACT 已更新。
 - 請把測試模式改載入 @v0.4.1；仍等 bridge.js 完整程式碼與主題色碼／CSS。
