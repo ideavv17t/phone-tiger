@@ -7,7 +7,7 @@ import { createHistory, createRemoteHistory, callSummary, dayKey, hhmm } from '.
 import { createResumer, recoverAnswers } from './resume.js';
 
 export { createCall, CALL, splitSentences };
-export const VERSION = '0.4.6';
+export const VERSION = '0.4.7';
 export const UPDATED = '2026/12/15';
 
 const SETTINGS_KEY = 'phoneTiger.settings';
@@ -383,10 +383,10 @@ export function startApp(root, bridge, deps = {}) {
       },
       caption(text) { setCaption(`<span class="pt-live">${esc(text)}</span>`); ui.caption.scrollTop = ui.caption.scrollHeight; },
       question(text) { setCaption(esc(text)); history.add('user', text); },
-      filler(text) { history.add('tiger', text); resumer.spoke(text); },
+      filler(text) { history.add('tiger', text); },
+      spoken(text) { resumer.spoke(text); }, // 真的顯示／念完才記，收到還沒念就被重建的要再取回
       answer(text) {
         history.add('tiger', text);
-        resumer.spoke(text);
         if (!call.inCall) history.endCall(); // 打字問的一問一答算一筆
         if (!settings.autoRead) setCaption(esc(text));
       },

@@ -30,7 +30,7 @@ function fakePlayer({ playMs = 2 } = {}) {
 function setup({ ask, speak, playMs, silenceMs = 20, fallbackSpeak = null, autoRead = true } = {}) {
   const rec = fakeRecognizer();
   const player = fakePlayer({ playMs });
-  const log = { states: [], answers: [], errors: [], reading: [], pending: [], questions: [] };
+  const log = { states: [], answers: [], errors: [], reading: [], pending: [], questions: [], spoken: [] };
   const bridge = {
     ask: ask ?? (async (q) => `答:${q}。`),
     speak: speak ?? (async (s) => `audio:${s}`),
@@ -44,6 +44,7 @@ function setup({ ask, speak, playMs, silenceMs = 20, fallbackSpeak = null, autoR
       reading: (r) => log.reading.push(`${r.index + 1}/${r.total}`),
       pending: (n) => log.pending.push(n),
       question: (q) => log.questions.push(q),
+      spoken: (s) => log.spoken.push(s),
     },
   });
   return { call, rec, player, log };
@@ -369,5 +370,16 @@ test('接回時有答案在路上：顯示「我正在查」，答案念完回�
   assert.deepEqual(player.played, ['audio:取回的答案。']);
   assert.equal(call.pending, 0);
   assert.equal(call.state, CALL.LISTENING);
+  call.endCall();
+});
+
+test('念完（或顯示完）才發 spoken；收到還沒念完不算', async () => {
+  const { call, log } = setup({ playMs: 40 });
+  call.startCall();
+  call.deliver('第一個答案。');
+  await tick(5);
+  assert.deepEqual(log.spoken, []); // 正在念，頁面此時被重建 → 接回時要再取回
+  await tick(80);
+  assert.deepEqual(log.spoken, ['第一個答案。']);
   call.endCall();
 });

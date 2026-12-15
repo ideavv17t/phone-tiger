@@ -200,7 +200,7 @@ export function createCall({
 
   function enqueue(text, kind) {
     const sentences = splitSentences(text);
-    if (sentences.length) queue.push({ sentences, kind });
+    if (sentences.length) queue.push({ sentences, kind, text });
     pump();
   }
 
@@ -220,6 +220,7 @@ export function createCall({
     speakCtrl = ctrl;
     read(item, ctrl).finally(() => {
       if (speakCtrl === ctrl) speakCtrl = null;
+      emit('spoken', item.text); // 已經顯示／念過（或被使用者打斷）：頁面重建後不用再取回
       if (ctrl.signal.aborted) return; // 被打斷或結束通話，後續由打斷流程處理
       speaking = false;
       afterSpeaking(item.kind);
