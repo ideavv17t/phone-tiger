@@ -457,3 +457,30 @@ test('選的聲音合成失敗：自動改用預設聲音，照樣念得出來',
   const audio = await speakWithVoice({ speak: async (s, o = {}) => { if (o.voice) throw new Error('x'); return 'ok'; } }, '你好。', undefined, 'bad');
   assert.equal(audio, 'ok');
 });
+
+test('頁面重建前講到一半的話：接回後放回聆聽，接著講完一起送出；取回的答案等問完再念', async () => {
+  const { call, rec, player, log } = setup({ silenceMs: 40, answerHoldMs: 300 });
+  call.startCall({ resume: 'c1' });
+  assert.equal(call.restoreDraft('台北明天'), true);
+  const done = call.expectAnswer({ stayListening: true });
+  assert.equal(call.state, CALL.LISTENING, '維持聆聽，不跳成我正在查');
+  call.deliver('第一題的答案。');
+  await tick(10);
+  assert.ok(!player.played.includes('audio:第一題的答案。'), '問到一半不念');
+  rec.say('會下雨嗎');
+  await tick(80);
+  assert.deepEqual(log.questions, ['台北明天會下雨嗎']);
+  assert.ok(player.played.includes('audio:第一題的答案。'));
+  done();
+  call.endCall();
+});
+
+test('draft：只有聆聽中才回報講到一半的話', async () => {
+  const { call, rec } = setup({ silenceMs: 10_000 });
+  call.startCall();
+  rec.say('', '你好');
+  assert.equal(call.draft, '你好');
+  call.mainButton(); // 送出
+  assert.equal(call.draft, '');
+  call.endCall();
+});

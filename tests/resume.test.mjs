@@ -90,3 +90,18 @@ test('電腦版重建後本機資料被清掉：從後端（liveGet/liveSet）�
   assert.equal(saved, null);
   assert.equal(await createResumer({ storage: memStore(), now: () => t, remote }).findResume(), null);
 });
+
+test('講到一半的話與聆聽狀態會存到後端，接回時拿得到', async () => {
+  const saved = [];
+  let t = 1000;
+  const r = createResumer({ storage: memStore(), now: () => t, remote: { get: async () => saved.at(-1) ?? null, set: async (v) => { saved.push(v && JSON.parse(JSON.stringify(v))); } } });
+  r.beat({ callId: 'c', pending: 1, listening: true, draft: '' });
+  await Promise.resolve(); await Promise.resolve();
+  t += 900;
+  r.beat({ callId: 'c', pending: 1, listening: true, draft: '台北明天' });
+  await Promise.resolve(); await Promise.resolve();
+  assert.equal(saved.at(-1).draft, '台北明天', '講的話變了 0.8 秒以上就存後端');
+  const back = await r.findResume();
+  assert.equal(back.listening, true);
+  assert.equal(back.draft, '台北明天');
+});

@@ -390,11 +390,11 @@ export function createCall({
    * 接回後還有答案在路上：畫面跟重建前一樣顯示「我正在查」，不是空等的「聆聽中」。
    * 回傳 done()，取回結束時呼叫。
    */
-  function expectAnswer() {
+  function expectAnswer({ stayListening = false } = {}) {
     const myCall = callId;
     pending += 1;
     emit('pending', pending);
-    if (!speaking && state === CALL.LISTENING && bufferText().length === 0) { stopRecognizer(); setState(CALL.THINKING); }
+    if (!stayListening && !speaking && state === CALL.LISTENING && bufferText().length === 0) { stopRecognizer(); setState(CALL.THINKING); }
     let done = false;
     return () => {
       if (done || myCall !== callId) return;
@@ -414,6 +414,17 @@ export function createCall({
     return true;
   }
 
+  /** 頁面重建前使用者講到一半的話：放回聆聽緩衝，接著講、停頓後一起送出。 */
+  function restoreDraft(text) {
+    const t = String(text ?? '').trim();
+    if (!t || !inCall || state !== CALL.LISTENING) return false;
+    carried = t + carried;
+    emit('caption', fixer.fix(bufferText()));
+    silenceTimer = clearTimer(silenceTimer);
+    silenceTimer = setTimeout(submit, silenceMs);
+    return true;
+  }
+
   /** 「自動朗讀新回覆」：關掉時答案只顯示文字。 */
   function setAutoRead(value) {
     autoRead = Boolean(value);
@@ -426,6 +437,8 @@ export function createCall({
     get session() { return session; },
     deliver,
     expectAnswer,
+    restoreDraft,
+    get draft() { return state === CALL.LISTENING ? bufferText() : ''; },
     setAutoRead,
     get inCall() { return inCall; },
     get muted() { return muted(); },

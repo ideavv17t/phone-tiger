@@ -15,13 +15,17 @@ export function createResumer({ storage, now = () => Date.now(), remote = null }
   const read = () => { try { return JSON.parse(store?.getItem(KEY) || 'null'); } catch { return null; } };
   let sentKey = '';
   let sentAt = 0;
+  let sentDraft = '';
   const write = (v) => {
     try { store?.setItem(KEY, JSON.stringify(v)); } catch { /* 存不了就算了 */ }
     if (!remote) return;
     // 後端：內容有變（換通話、開始／結束等待、念了新答案）馬上存；沒變每 5 秒續一次時間
-    const key = JSON.stringify([v.callId, v.pendingSince, v.spoken.length, v.inCall]);
-    if (key === sentKey && now() - sentAt < 5000) return;
+    // 使用者講到一半的話（draft）：答案寫回約 1.5 秒後就重建，所以變了 0.8 秒內就存
+    const key = JSON.stringify([v.callId, v.pendingSince, v.spoken.length, v.inCall, Boolean(v.listening)]);
+    const draftChanged = (v.draft || '') !== sentDraft;
+    if (key === sentKey && !(draftChanged && now() - sentAt >= 800) && now() - sentAt < 5000) return;
     sentKey = key;
+    sentDraft = v.draft || '';
     sentAt = now();
     Promise.resolve().then(() => remote.set(v)).catch(() => {});
   };
@@ -30,18 +34,20 @@ export function createResumer({ storage, now = () => Date.now(), remote = null }
     live = { ...v, spoken: Array.isArray(v.spoken) ? v.spoken : [] };
     // 沒記到「有問題在等」也往回找 15 秒，防重建比記錄還快；念過的答案會被濾掉
     const since = typeof v.pendingSince === 'number' ? v.pendingSince : v.at - 15000;
-    return { callId: v.callId, since, spoken: live.spoken, inCall: v.inCall !== false };
+    return { callId: v.callId, since, spoken: live.spoken, inCall: v.inCall !== false, listening: Boolean(v.listening), draft: typeof v.draft === 'string' ? v.draft : '' };
   };
 
   let live = null; // { callId, at, pendingSince, spoken: [答案文字…] }
 
   return {
     /** 通話中（或打字問題還在等答案時）每秒呼叫：callId、有幾題在等、是不是在通話中。 */
-    beat({ callId, pending, inCall = true }) {
+    beat({ callId, pending, inCall = true, listening = false, draft = '' }) {
       const t = now();
       if (!live || live.callId !== callId) live = { callId, at: t, pendingSince: null, spoken: [] };
       live.at = t;
       live.inCall = Boolean(inCall);
+      live.listening = Boolean(listening); // 重建時正在聆聽（使用者按了按鈕要問下一題）
+      live.draft = String(draft || '');    // 使用者講到一半的話，重建後接回
       if (pending > 0 && live.pendingSince == null) live.pendingSince = t;
       if (pending === 0) live.pendingSince = null;
       write(live);

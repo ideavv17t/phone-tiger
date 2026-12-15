@@ -7,7 +7,7 @@ import { createHistory, createRemoteHistory, callSummary, dayKey, hhmm } from '.
 import { createResumer, recoverAnswers } from './resume.js';
 
 export { createCall, CALL, splitSentences };
-export const VERSION = '0.5.2';
+export const VERSION = '0.5.3';
 export const UPDATED = '2026/12/15';
 
 const SETTINGS_KEY = 'phoneTiger.settings';
@@ -324,7 +324,7 @@ export function startApp(root, bridge, deps = {}) {
   const resumeCtrl = new AbortController();
   let recovering = 0; // 接回後還在取回重建前答案時算 1，避免再次重建時漏掉那個答案
   const waiting = (n = call.pending) => n + recovering;
-  const beat = (n) => { if (call.session && (call.inCall || waiting(n) > 0)) resumer.beat({ callId: call.session, pending: waiting(n), inCall: call.inCall }); };
+  const beat = (n) => { if (call.session && (call.inCall || waiting(n) > 0)) resumer.beat({ callId: call.session, pending: waiting(n), inCall: call.inCall, listening: call.state === CALL.LISTENING, draft: call.draft }); };
   setInterval(() => beat(), 1000);
   const player = deps.player ?? createAudioPlayer();
   const recognizer = deps.recognizer === undefined ? createBrowserRecognizer() : deps.recognizer;
@@ -412,7 +412,7 @@ export function startApp(root, bridge, deps = {}) {
         ui.type.hidden = on;
         if (on) { history.startCall(); beat(); } else { history.endCall(); resumer.clear(); resumeCtrl.abort(); setCaption(''); ui.info.textContent = ''; }
       },
-      caption(text) { setCaption(`<span class="pt-live">${esc(text)}</span>`); ui.caption.scrollTop = ui.caption.scrollHeight; },
+      caption(text) { setCaption(`<span class="pt-live">${esc(text)}</span>`); ui.caption.scrollTop = ui.caption.scrollHeight; beat(); }, // 講到一半的話也記，答案寫回重建後接回
       question(text) { setCaption(esc(text)); history.add('user', text); },
       filler(text) { history.add('tiger', text); },
       spoken(text) { resumer.spoke(text); }, // 真的顯示／念完才記，收到還沒念就被重建的要再取回
@@ -431,7 +431,7 @@ export function startApp(root, bridge, deps = {}) {
         refreshBusy();
         // 送出問題當下就記：平台一派工就可能重建頁面，等每秒心跳會來不及
         // 打字問的也記，頁面重建後一樣取回答案；等完（n=0）也寫一次，清掉等待標記
-        if (call?.session) resumer.beat({ callId: call.session, pending: waiting(n), inCall: call.inCall });
+        if (call?.session) resumer.beat({ callId: call.session, pending: waiting(n), inCall: call.inCall, listening: call.state === CALL.LISTENING, draft: call.draft });
       },
       mute(m) { ui.mute.innerHTML = m ? ICON.muted : ICON.speaker; },
       error(err) { showError(err.message); },
@@ -679,7 +679,9 @@ export function startApp(root, bridge, deps = {}) {
       if (lastShown) setCaption(esc(lastShown));
       recovering = 1;
       if (back.inCall) call.startCall({ resume: back.callId });
-      const answered = back.inCall ? call.expectAnswer() : () => {}; // 畫面顯示「我正在查」，答案回來就念
+      // 重建時使用者正在問下一題：維持聆聽，把講到一半的話接回來，問完再念取回的答案
+      if (back.inCall && back.listening) call.restoreDraft(back.draft);
+      const answered = back.inCall ? call.expectAnswer({ stayListening: back.listening }) : () => {}; // 否則畫面顯示「我正在查」，答案回來就念
       recoverAnswers({ bridge, callId: back.callId, since: back.since, spoken: back.spoken, deliver: (a) => call.deliver(a), signal: resumeCtrl.signal })
         .catch(() => {})
         .finally(() => { recovering = 0; answered(); });
