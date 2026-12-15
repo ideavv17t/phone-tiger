@@ -333,6 +333,7 @@ export function createCall({
     callId += 1;
     session = null;
     callCtrl.abort();
+    callCtrl = new AbortController(); // 結束通話後打字送出要用新的，不能沿用已取消的
     if (speakCtrl) speakCtrl.abort();
     speakCtrl = null;
     speaking = false;

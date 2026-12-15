@@ -336,6 +336,18 @@ test('空白內容不送出、bridge 不符約定立刻報錯', () => {
   assert.throws(() => createCall({ bridge: {}, player: fakePlayer(), recognizer: fakeRecognizer() }), /CONTRACT/);
 });
 
+test('打過電話、結束通話後再打字送出：照常回答，不會一送出就被取消（aborted）', async () => {
+  const { call, log } = setup({
+    ask: (q, { signal }) => (signal?.aborted ? Promise.reject(new Error('aborted')) : Promise.resolve(`答:${q}。`)),
+  });
+  call.startCall();
+  call.endCall();
+  assert.equal(call.sendTyped('現在有下雨嗎'), true);
+  await tick(30);
+  assert.deepEqual(log.errors, []);
+  assert.deepEqual(log.answers, ['答:現在有下雨嗎。']);
+});
+
 // ---- v0.4：備援聲音、自動朗讀 ----
 
 test('伺服器聲音失敗：改用備援聲音念那句，不報錯', async () => {
