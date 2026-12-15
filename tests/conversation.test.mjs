@@ -350,7 +350,11 @@ test('接回：沿用原本通話編號；取回的答案照常排隊念出', as
   rec.say('下一題'); await tick(60);
   assert.deepEqual(ids, ['old-call']);
   call.endCall();
-  assert.equal(call.deliver('掛斷後不念。'), false);
+  const before = player.played.length;
+  assert.equal(call.deliver('沒在通話時取回的答案。'), true); // 打字問的：只顯示文字，不出聲
+  assert.equal(call.muted, true);
+  await tick(40);
+  assert.equal(player.played.length, before);
 });
 
 test('接回時有答案在路上：顯示「我正在查」，答案念完回到聆聽', async () => {

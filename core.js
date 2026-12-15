@@ -363,7 +363,8 @@ export function createCall({
 
   /** 把重建前沒等到、事後取回的答案交給通話念出來（跟一般答案一樣排隊）。 */
   function deliver(answer) {
-    if (!inCall || typeof answer !== 'string' || !answer.trim()) return false;
+    if (typeof answer !== 'string' || !answer.trim()) return false;
+    if (!inCall && !typedMute) { typedMute = true; emit('mute', muted()); } // 打字問的：只顯示文字
     emit('answer', answer);
     enqueue(answer, 'answer');
     return true;
