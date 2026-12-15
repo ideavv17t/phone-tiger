@@ -7,7 +7,7 @@ import { createHistory, createRemoteHistory, callSummary, dayKey, hhmm } from '.
 import { createResumer, recoverAnswers } from './resume.js';
 
 export { createCall, CALL, splitSentences };
-export const VERSION = '0.5.1';
+export const VERSION = '0.5.2';
 export const UPDATED = '2026/12/15';
 
 const SETTINGS_KEY = 'phoneTiger.settings';
@@ -51,7 +51,7 @@ const ICON = {
   phone: '<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M2.5 13.6c5.5-4.4 13.5-4.4 19 0 .6.5.7 1.3.2 1.9l-1.6 1.9c-.4.5-1.2.6-1.7.2l-2.3-1.6c-.4-.3-.6-.8-.5-1.3l.3-1.5a12.7 12.7 0 0 0-7.8 0l.3 1.5c.1.5-.1 1-.5 1.3l-2.3 1.6c-.5.4-1.3.3-1.7-.2l-1.6-1.9c-.5-.6-.4-1.4.2-1.9z"/></svg>',
   speaker: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>',
   muted: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 9l6 6M22 9l-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
-  gear: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.3 7.3 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.3 7.3 0 0 0-1.7 1l-2.4-1-2 3.4 2 1.6a7.6 7.6 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.3 7.3 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7.3 7.3 0 0 0 1.7-1l2.4 1 2-3.4zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg>',
+  gear: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M9.79 4.73L9.86 2.23L14.14 2.23L14.21 4.73L15.58 5.3L17.39 3.58L20.42 6.61L18.7 8.42L19.27 9.79L21.77 9.86L21.77 14.14L19.27 14.21L18.7 15.58L20.42 17.39L17.39 20.42L15.58 18.7L14.21 19.27L14.14 21.77L9.86 21.77L9.79 19.27L8.42 18.7L6.61 20.42L3.58 17.39L5.3 15.58L4.73 14.21L2.23 14.14L2.23 9.86L4.73 9.79L5.3 8.42L3.58 6.61L6.61 3.58L8.42 5.3Z M15.5 12a3.5 3.5 0 1 0-7 0 3.5 3.5 0 1 0 7 0Z"/></svg>',
   mic: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>',
   trash: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M9 3h6l1 2h4v2H4V5h4zM6 9h12l-1 12H7z"/></svg>',
 };
