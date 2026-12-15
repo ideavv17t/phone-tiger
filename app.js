@@ -7,7 +7,7 @@ import { createHistory, createRemoteHistory, callSummary, dayKey, hhmm } from '.
 import { createResumer, recoverAnswers } from './resume.js';
 
 export { createCall, CALL, splitSentences };
-export const VERSION = '0.5.8';
+export const VERSION = '0.5.9';
 export const UPDATED = '2026/12/15';
 
 const SETTINGS_KEY = 'phoneTiger.settings';
@@ -92,7 +92,8 @@ const CSS = `
 .pt-status{font-size:24px;color:var(--pt-title)}
 .pt-icon{border:0;background:none;padding:8px;color:var(--pt-title);display:flex}
 .pt-icon[data-pt="gear"]{color:var(--pt-gear)}
-.pt-caption{font-size:19px;line-height:1.7;max-height:42vh;overflow-y:auto}
+.pt-caption{position:relative;font-size:19px;line-height:1.7;max-height:42vh;overflow-y:auto}
+.pt-caption .pt-pad{display:block}
 .pt-caption .pt-now{background:var(--pt-me);border-radius:6px}
 .pt-caption .pt-live{color:var(--pt-sub)}
 .pt-info{text-align:center;color:var(--pt-title);opacity:.9;font-size:15px;min-height:1.3em}
@@ -397,6 +398,20 @@ export function startApp(root, bridge, deps = {}) {
   };
 
   const setCaption = (html) => { ui.caption.innerHTML = html; ui.caption.hidden = !html; };
+  // 念答案時：正在念的那句捲到字幕框正中央；字比框長時最後補一段空白，最後幾句也能捲到中間。
+  // 字幕框本身也要完整露出來，不被底下的通話按鈕擋住。
+  function centerNow() {
+    const box = ui.caption; const now = box.querySelector('.pt-now');
+    if (!now) return;
+    if (box.scrollHeight > box.clientHeight + 1) {
+      const pad = document.createElement('span'); pad.className = 'pt-pad'; pad.style.height = `${Math.round(box.clientHeight / 2)}px`;
+      box.appendChild(pad);
+    }
+    box.scrollTop = Math.max(0, now.offsetTop + now.offsetHeight / 2 - box.clientHeight / 2);
+    const dock = root.querySelector('.pt-dock');
+    box.style.scrollMarginBottom = `${(dock?.offsetHeight ?? 0) + 8}px`;
+    box.scrollIntoView({ block: 'nearest' });
+  }
 
   const call = createCall({
     bridge,
@@ -436,7 +451,7 @@ export function startApp(root, bridge, deps = {}) {
       },
       reading({ index, total, sentences }) {
         setCaption(sentences.map((s, i) => (i === index ? `<span class="pt-now">${esc(s)}</span>` : esc(s))).join(''));
-        ui.caption.querySelector('.pt-now')?.scrollIntoView({ block: 'nearest' });
+        centerNow();
         ui.info.textContent = `正在念第 ${index + 1} / 共 ${total} 句`;
       },
       progress(info) { if (info?.message) ui.info.textContent = info.message; },
