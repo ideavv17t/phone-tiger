@@ -5,7 +5,10 @@ export const CALL = Object.freeze({
   LISTENING: 'listening', // 聆聽使用者說話
   THINKING: 'thinking',   // 等 Muse 回答
   SPEAKING: 'speaking',   // 念答案
+  RESTING: 'resting',     // 一直沒聽到聲音，先停止聆聽：「我先忙」，按按鈕再叫回來
 });
+
+const QUIET_LIMIT = 10; // 連續幾次辨識都沒聽到聲音就先停（正式版行為）
 
 const MAX_SENTENCE = 40;
 
@@ -56,6 +59,17 @@ export function createTextFixer() {
  * player:     { unlock(), play(audio, {signal}) → Promise, stop(), shutdown() }
  * bridge:     見 CONTRACT.md（ask、speak）
  */
+/** 用選的聲音合成；那把聲音失敗就改用預設聲音再試一次，絕不因為換聲音而念不出來。 */
+export function speakWithVoice(bridge, sentence, signal, voice) {
+  if (!voice) return bridge.speak(sentence, { signal });
+  return Promise.resolve()
+    .then(() => bridge.speak(sentence, { signal, voice }))
+    .catch((err) => {
+      if (signal?.aborted) throw err;
+      return bridge.speak(sentence, { signal });
+    });
+}
+
 export function createCall({
   bridge,
   player,
@@ -65,6 +79,7 @@ export function createCall({
   errorRestartMs = 1500,
   fillerText = '我看看喔',
   fallbackSpeak = null, // (sentence, {signal}) → Promise，伺服器聲音失敗時用
+  serverVoice = () => '', // 選的伺服器聲音 id；空字串＝預設聲音
   autoRead: autoReadInitial = true,
   on = {},
 }) {
@@ -92,6 +107,7 @@ export function createCall({
   let silenceTimer = null;
   let restartTimer = null;
   let recognizing = false;
+  let quietRounds = 0; // 連續沒聽到任何字的辨識回合數
 
   // 念答案
   const queue = [];
@@ -127,26 +143,37 @@ export function createCall({
         if (state !== CALL.LISTENING) return;
         sessionFinal = final;
         interim = inter;
+        if ((final + inter).trim()) quietRounds = 0;
         emit('caption', fixer.fix(bufferText()));
         silenceTimer = clearTimer(silenceTimer);
         if (bufferText()) silenceTimer = setTimeout(submit, silenceMs);
       },
       onEnd() {
         recognizing = false;
+        const heard = Boolean((sessionFinal + interim).trim());
         carried += sessionFinal; sessionFinal = ''; interim = '';
+        if (!heard && !carried.trim() && state === CALL.LISTENING && ++quietRounds >= QUIET_LIMIT) { rest(); return; }
         scheduleRestart(restartMs);
       },
-      onError() {
+      onError(code) {
         // 不跳提示，背景重試（Muse v125 行為）
         recognizing = false;
+        const heard = Boolean((sessionFinal + interim).trim());
         carried += sessionFinal; sessionFinal = ''; interim = '';
+        if (code === 'no-speech' && !heard && !carried.trim() && state === CALL.LISTENING && ++quietRounds >= QUIET_LIMIT) { rest(); return; }
         scheduleRestart(errorRestartMs);
       },
     });
   }
 
+  function rest() {
+    stopRecognizer();
+    setState(CALL.RESTING);
+  }
+
   function listen() {
     if (!inCall) { setState(CALL.IDLE); return; }
+    quietRounds = 0;
     setState(CALL.LISTENING);
     startRecognizer();
   }
@@ -239,7 +266,7 @@ export function createCall({
     const { signal } = ctrl;
     const total = sentences.length;
     const synth = (i) => {
-      const p = bridge.speak(sentences[i], { signal });
+      const p = speakWithVoice(bridge, sentences[i], signal, serverVoice());
       p.catch(() => {});
       return p;
     };
@@ -320,6 +347,7 @@ export function createCall({
       case CALL.IDLE: startCall(); break;
       case CALL.LISTENING: submit(); break;
       case CALL.THINKING: listen(); break; // 「我正在查，有問題按此鈕叫我」
+      case CALL.RESTING: listen(); break;  // 「我先忙。有問題按此按鈕叫我。」
       case CALL.SPEAKING: interrupt(); break;
       default: break;
     }

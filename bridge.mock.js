@@ -28,5 +28,6 @@ window.phoneTigerBridge = {
     return { answers: [{ id: 'mock-1', text: '（模擬取回）這是頁面重建前查到的答案。' }], next: 'mock-1' };
   },
   async getStatus() { return { researching: 0, mainWaiting: 0, items: [] }; },
+  async voices() { return [{ id: 'm1', name: '預設男聲', gender: 'male', isDefault: true }, { id: 'avocado_v2:vd3_vd2_brittle_fan', name: 'Brisk Skate', gender: 'female', isDefault: false }]; },
   log(event, data) { console.info('[phone-tiger]', event, data); },
 };

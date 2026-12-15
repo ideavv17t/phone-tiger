@@ -1,6 +1,6 @@
 // 手機小虎 畫面（Claude 負責）。只透過 window.phoneTigerBridge 使用 Muse 平台，見 CONTRACT.md。
 // 版面依正式頁 v126 實地檢視結果（docs/current-ui.md）。
-import { createCall, CALL, splitSentences } from './core.js';
+import { createCall, CALL, splitSentences, speakWithVoice } from './core.js';
 import { createAudioPlayer } from './audio.js';
 import { createBrowserRecognizer } from './recognizer.js';
 import { createHistory, createRemoteHistory, callSummary, dayKey, hhmm } from './history.js';
@@ -31,7 +31,8 @@ export const THEMES = [
 ];
 const themeById = (id) => THEMES.find((t) => t.id === id) ?? THEMES[0];
 
-const DEFAULTS = { autoStart: false, autoRead: true, rate: 1, voice: '', pitch: 1, theme: 'tomato' };
+const FEMALE_VOICE = 'avocado_v2:vd3_vd2_brittle_fan'; // 使用者選定：伺服器的女聲
+const DEFAULTS = { autoStart: false, autoRead: true, rate: 1, serverVoice: FEMALE_VOICE, voice: '', pitch: 1, theme: 'tomato' };
 
 function loadSettings() {
   let s = {};
@@ -74,7 +75,13 @@ const CSS = `
 .pt-btn:disabled{opacity:.45;cursor:default}
 .pt-avatar{width:192px;height:192px;margin:0 auto;border-radius:50%;border:var(--pt-bw) solid var(--pt-ink);box-shadow:var(--pt-off) var(--pt-off) 0 var(--pt-shadow);
   background:#FFD23F;overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:96px;line-height:1}
+.pt-avatar{position:relative}
 .pt-avatar img{width:100%;height:100%;object-fit:cover;display:block}
+.pt-eye{position:absolute;display:none;aspect-ratio:1;box-sizing:border-box;border-radius:50%;border:4px solid #141005;background:radial-gradient(circle,#f9cf2e 0%,#f5c400 60%,#f0b900 100%)}
+.pt-eye::after{content:'';position:absolute;left:10%;right:10%;top:50%;height:4px;margin-top:-2px;border-radius:2px;background:#141005}
+.pt-eye.l{left:34.7%;top:49.7%;width:12.8%;transform:rotate(-8deg)}
+.pt-eye.r{left:49.7%;top:48.8%;width:13.4%;transform:rotate(8deg)}
+.pt-blink .pt-eye{display:block}
 .pt-row{display:flex;align-items:center;justify-content:space-between}
 .pt-status{font-size:24px;color:var(--pt-title)}
 .pt-icon{border:0;background:none;padding:8px;color:var(--pt-title);display:flex}
@@ -149,6 +156,7 @@ const LABELS = {
   [CALL.LISTENING]: '聆聽中',
   [CALL.THINKING]: '我正在查，有問題按此鈕叫我',
   [CALL.SPEAKING]: '打斷，換我說',
+  [CALL.RESTING]: '我先忙。有問題按此按鈕叫我。',
 };
 
 const WEEK = '日一二三四五六';
@@ -249,10 +257,15 @@ export function startApp(root, bridge, deps = {}) {
               <input class="pt-range" data-pt="rate" type="range" min="0.6" max="1.6" step="0.1" aria-label="語速">
               <div class="pt-ticks"><span>慢 0.6×</span><span>正常 1.0×</span><span>快 1.6×</span></div>
             </div>
+            <div class="pt-card pt-col" data-pt="serverVoiceCard" style="gap:10px" hidden>
+              <div class="pt-row"><span>小虎的聲音</span><button class="pt-btn" data-pt="tryServer" type="button" style="background:var(--pt-accent);color:var(--pt-accent-ink);min-height:40px">${ICON.speaker} 試聽</button></div>
+              <select class="pt-select" data-pt="serverVoice" aria-label="小虎的聲音"></select>
+              <p class="pt-note">念答案用的伺服器聲音。選的聲音萬一合成失敗，會自動改用預設聲音，不會念不出來。</p>
+            </div>
             <div class="pt-card pt-col" style="gap:10px">
               <div class="pt-row"><span>備援聲音</span><button class="pt-btn" data-pt="try" type="button" style="background:var(--pt-accent);color:var(--pt-accent-ink);min-height:40px">${ICON.speaker} 試聽</button></div>
               <select class="pt-select" data-pt="voice" aria-label="備援聲音"></select>
-              <p class="pt-note">手機小虎念答案用伺服器聲音；這裡選的是伺服器聲音失敗時才用的備援聲音。按試聽聽的是正式聲音。</p>
+              <p class="pt-note">伺服器聲音失敗時才用的備援聲音（手機內建）。</p>
             </div>
             <div class="pt-card">
               <div data-pt="pitchLabel">音調：1.0</div>
@@ -300,7 +313,7 @@ export function startApp(root, bridge, deps = {}) {
   const $ = (k) => root.querySelector(`[data-pt="${k}"]`);
   const ui = Object.fromEntries([
     'home', 'settings', 'avatar', 'mute', 'status', 'gear', 'caption', 'info', 'type', 'input', 'dict', 'clear', 'error',
-    'back', 'autoStart', 'autoRead', 'rateLabel', 'rate', 'try', 'voice', 'pitchLabel', 'pitch', 'themeBtn', 'themeList',
+    'back', 'autoStart', 'autoRead', 'rateLabel', 'rate', 'try', 'voice', 'serverVoiceCard', 'tryServer', 'serverVoice', 'pitchLabel', 'pitch', 'themeBtn', 'themeList',
     'day', 'prevDay', 'nextDay', 'dayNote', 'calls', 'pager', 'prevPage', 'nextPage',
     'main', 'end', 'busy', 'modal', 'modalBody', 'modalClose',
   ].map((k) => [k, $(k)]));
@@ -334,17 +347,34 @@ export function startApp(root, bridge, deps = {}) {
     const url = assets[kind];
     if (url) {
       let img = ui.avatar.querySelector('img');
-      if (!img) { ui.avatar.textContent = ''; img = document.createElement('img'); img.alt = ''; ui.avatar.appendChild(img); }
+      if (!img) {
+        ui.avatar.textContent = '';
+        img = document.createElement('img'); img.alt = ''; ui.avatar.appendChild(img);
+        ui.avatar.insertAdjacentHTML('beforeend', '<i class="pt-eye l"></i><i class="pt-eye r"></i>'); // 眨眼用的閉眼層
+      }
       if (img.getAttribute('src') !== url) img.src = url;
     } else {
       ui.avatar.textContent = kind === 'sleep' ? '😴' : '🐯';
     }
   }
-  setInterval(() => {
-    if (!inCallNow || !assets.blink) return;
-    setAvatar('blink');
-    setTimeout(() => { if (inCallNow) setAvatar('phone'); }, 180);
-  }, 4200);
+  // 眨眼（正式版行為）：只在拿手機通話時眨；睜眼 2.4–5.2 秒、閉眼 130–210 毫秒，兩成機會連眨兩下。
+  // 有 blink 圖就換圖，沒有就用 CSS 閉眼層蓋在眼睛上。
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const closeEyes = (on) => {
+    if (assets.blink) setAvatar(on ? 'blink' : 'phone');
+    else ui.avatar.classList.toggle('pt-blink', on);
+  };
+  function blinkOnce(then) {
+    if (!inCallNow || !assets.phone) { closeEyes(false); then(); return; }
+    closeEyes(true);
+    setTimeout(() => { closeEyes(false); then(); }, rand(130, 210));
+  }
+  (function blinkLoop() {
+    setTimeout(() => blinkOnce(() => {
+      if (Math.random() < 0.2) setTimeout(() => blinkOnce(blinkLoop), 160);
+      else blinkLoop();
+    }), rand(2400, 5200));
+  })();
 
   // ---- 錯誤 ----
   let errorTimer = null;
@@ -362,6 +392,7 @@ export function startApp(root, bridge, deps = {}) {
     player,
     recognizer: recognizer ?? { start: (h) => h.onError('unsupported'), stop() {} },
     fallbackSpeak: backup.available ? backup.speak : null,
+    serverVoice: () => settings.serverVoice || '',
     autoRead: settings.autoRead,
     on: {
       state(s) {
@@ -496,14 +527,32 @@ export function startApp(root, bridge, deps = {}) {
   }
   if (typeof speechSynthesis !== 'undefined') speechSynthesis.addEventListener?.('voiceschanged', () => { if (tab === 'voice') fillVoices(); });
   ui.voice.addEventListener('change', () => { settings.voice = ui.voice.value; save(); });
-  ui.try.addEventListener('click', () => replay('你好，我是手機小虎。'));
+  ui.try.addEventListener('click', async () => {
+    const ctrl = new AbortController();
+    player.stop();
+    if (backup.available) await backup.speak('你好，我是手機小虎。', { signal: ctrl.signal }).catch(() => {});
+  });
+  ui.tryServer.addEventListener('click', () => replay('哈囉，我是小虎，今天想聊什麼？'));
+  ui.serverVoice.addEventListener('change', () => { settings.serverVoice = ui.serverVoice.value; save(); });
+  async function fillServerVoices() {
+    if (typeof bridge.voices !== 'function') return; // 舊版 bridge：只有預設聲音，不顯示選單
+    let list = [];
+    try { list = (await bridge.voices()) ?? []; } catch { return; }
+    if (!list.length) return;
+    const gender = (g) => (g === 'female' || g === '女' ? '女聲' : g === 'male' || g === '男' ? '男聲' : '聲音');
+    const label = (v) => `${gender(v.gender)}・${v.name}${v.isDefault ? '（原本預設）' : ''}`;
+    const chosen = list.some((v) => v.id === settings.serverVoice) ? settings.serverVoice : '';
+    ui.serverVoice.innerHTML = list.map((v) => `<option value="${esc(v.id)}"${v.id === chosen || (!chosen && v.isDefault) ? ' selected' : ''}>${esc(label(v))}</option>`).join('');
+    ui.serverVoiceCard.hidden = false;
+  }
+  fillServerVoices();
 
   async function replay(text) {
     const ctrl = new AbortController();
     player.stop();
     for (const s of splitSentences(text)) {
       try {
-        const audio = await bridge.speak(s, { signal: ctrl.signal });
+        const audio = await speakWithVoice(bridge, s, ctrl.signal, settings.serverVoice || '');
         await player.play(audio, { signal: ctrl.signal });
       } catch {
         if (backup.available) await backup.speak(s, { signal: ctrl.signal });

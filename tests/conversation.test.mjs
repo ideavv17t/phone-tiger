@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createCall, createTextFixer, splitSentences, CALL } from '../core.js';
+import { createCall, createTextFixer, splitSentences, CALL, speakWithVoice } from '../core.js';
 
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 
@@ -382,4 +382,36 @@ test('念完（或顯示完）才發 spoken；收到還沒念完不算', async (
   await tick(80);
   assert.deepEqual(log.spoken, ['第一個答案。']);
   call.endCall();
+});
+test('連續 10 次沒聽到聲音：「我先忙」停止聆聽；按按鈕恢復聆聽', async () => {
+  const { call, rec } = setup();
+  call.startCall();
+  for (let i = 0; i < 10; i += 1) {
+    await tick(20);
+    if (i % 2) rec.end(); else rec.fail('no-speech');
+  }
+  await tick(30);
+  assert.equal(call.state, CALL.RESTING);
+  call.mainButton();
+  assert.equal(call.state, CALL.LISTENING);
+  call.endCall();
+});
+
+test('選的聲音合成失敗：自動改用預設聲音，照樣念得出來', async () => {
+  const calls = [];
+  const { call, player } = setup({
+    speak: async (s, opts = {}) => {
+      calls.push(opts.voice ?? 'default');
+      if (opts.voice === 'bad') throw new Error('這把聲音壞了');
+      return `audio:${s}`;
+    },
+  });
+  call.startCall();
+  call.deliver('答案一。');
+  await tick(60);
+  assert.deepEqual(player.played, ['audio:答案一。']);
+  call.endCall();
+  // 直接測：壞聲音 → 退回預設
+  const audio = await speakWithVoice({ speak: async (s, o = {}) => { if (o.voice) throw new Error('x'); return 'ok'; } }, '你好。', undefined, 'bad');
+  assert.equal(audio, 'ok');
 });
