@@ -7,7 +7,7 @@ import { createHistory, createRemoteHistory, callSummary, dayKey, hhmm } from '.
 import { createResumer, recoverAnswers } from './resume.js';
 
 export { createCall, CALL, splitSentences };
-export const VERSION = '0.4.8';
+export const VERSION = '0.5.0';
 export const UPDATED = '2026/12/15';
 
 const SETTINGS_KEY = 'phoneTiger.settings';
@@ -16,19 +16,19 @@ const PAGE_SIZE = 10;
 
 // ---- 主題（名稱與說明照正式頁）----
 export const THEMES = [
+  // 色值來源：Muse 提供的正式版主題表（2026-12-15）。line＝邊框，shadow＝邊框色 40%，hang＝通話中的結束通話鈕。
   { id: 'tomato', name: '番茄紅暖屋', desc: '陶土磚紅底、奶油白卡、亮青色按鈕',
-    v: { bg: '#C8442C', card: '#FFF5E4', ink: '#2A1C14', sub: '#7B5B48', accent: '#06D6D9', accentInk: '#14110F', end: '#3A3838', endInk: '#fff', green: '#3E7A62', soft: '#E6A08F', title: '#FFF5E4', me: '#D3EBDD', shadow: '#5E1E12' } },
+    v: { bg: '#C6452C', card: '#FFF6E8', ink: '#2A1A10', line: '#1C130D', sub: '#7C5A44', accent: '#06D9D9', accentInk: '#1C130D', end: '#3A3838', endInk: '#FFFFFF', hang: '#E81E1E', green: '#33755F', soft: '#E6A08F', title: '#FFF6E8', me: '#CFE8DC', shadow: '#1C130D66' } },
   { id: 'cream', name: '小虎奶油黃', desc: '奶油底、黃色、粗黑邊',
-    v: { bg: '#FFF1CF', card: '#FFFFFF', ink: '#1E1A16', sub: '#76695A', accent: '#FFC823', accentInk: '#1E1A16', end: '#2B2724', endInk: '#fff', green: '#2F6F55', soft: '#F4C7A8', title: '#1E1A16', me: '#FFF0B8', shadow: '#1E1A16' } },
+    v: { bg: '#FFF1CF', card: '#FFFDF5', ink: '#2A1A10', line: '#1C130D', sub: '#7C5A44', accent: '#FFC90E', accentInk: '#1C130D', end: '#2B2724', endInk: '#FFFFFF', hang: '#E81E1E', green: '#33755F', soft: '#FFE9B0', title: '#2A1A10', me: '#FFE08A', shadow: '#1C130D66' } },
   { id: 'sky', name: '藍天粉紅糖', desc: '亮藍底、粉紅按鈕、黃色標題',
-    v: { bg: '#2F8CEB', card: '#FFF8EE', ink: '#1B2340', sub: '#5D6684', accent: '#FF5FA8', accentInk: '#fff', end: '#1B2340', endInk: '#fff', green: '#1D6FC2', soft: '#FFC3DC', title: '#FFD43B', me: '#FFE1EE', shadow: '#152A63' } },
+    v: { bg: '#2196E8', card: '#FFFFFF', ink: '#14213D', line: '#102A43', sub: '#5A6B8A', accent: '#FF5DA2', accentInk: '#FFFFFF', end: '#102A43', endInk: '#FFFFFF', hang: '#D90429', green: '#0E9F6E', soft: '#FFE0EF', title: '#FFD23F', me: '#FFD6E8', shadow: '#102A4366' } },
   { id: 'apple', name: '蘋果白白', desc: '蘋果風格：乾淨白與淺灰、圓角、細緻陰影', flat: true,
-    v: { bg: '#F2F2F7', card: '#FFFFFF', ink: '#1C1C1E', sub: '#6E6E73', accent: '#0A84FF', accentInk: '#fff', end: '#E5E5EA', endInk: '#1C1C1E', green: '#0A84FF', soft: '#E5E5EA', title: '#1C1C1E', me: '#E8F3FF', shadow: 'rgba(0,0,0,.08)' } },
+    v: { bg: '#F5F5F7', card: '#FFFFFF', ink: '#1D1D1F', line: '#D2D2D7', sub: '#6E6E73', accent: '#0071E3', accentInk: '#FFFFFF', end: '#E8E8ED', endInk: '#1D1D1F', hang: '#FF3B30', green: '#248A3D', soft: '#E8E8ED', title: '#1D1D1F', me: '#E3F0FD', shadow: 'rgba(0,0,0,.08)' } },
   { id: 'night', name: '深夜星空', desc: '深靛藍夜空底、霧藍灰配柔和灰白，開始通話是純黑色',
-    v: { bg: '#141C3B', card: '#E8EBF2', ink: '#151A2E', sub: '#5E6884', accent: '#000000', accentInk: '#fff', end: '#5E6B8C', endInk: '#fff', green: '#4A587D', soft: '#B7BFD3', title: '#E8EBF2', me: '#D3D9EA', shadow: '#05081A' } },
+    v: { bg: '#131A36', card: '#1E2748', ink: '#E6E4DC', line: '#9AA3BD', sub: '#9AA3BD', accent: '#000000', accentInk: '#FFFFFF', end: '#5F7195', endInk: '#EEF0F4', hang: '#934040', green: '#6F9A84', soft: '#2E385C', title: '#E6E4DC', me: '#2A3358', shadow: '#0B0F2466' } },
   { id: 'retro', name: '復古墨綠紙', desc: '墨綠底、舊紙卡片、胡桃木色按鈕，像老書房',
-    v: { bg: '#1F4637', card: '#F2E7CC', ink: '#2A2116', sub: '#76664C', accent: '#93562D', accentInk: '#FFF4DD', end: '#3A2E22', endInk: '#F2E7CC', green: '#2F5D47', soft: '#D9B99A', title: '#F2E7CC', me: '#DCE6CF', shadow: '#0E2219' } },
-];
+    v: { bg: '#1E4034', card: '#F2E7CF', ink: '#26332A', line: '#14261E', sub: '#6F6250', accent: '#A34D1C', accentInk: '#F2E7CF', end: '#3A2E22', endInk: '#F2E7CF', hang: '#8F3A26', green: '#2F6B52', soft: '#E3D3AC', title: '#F2E7CF', me: '#DCC9A3', shadow: '#14261E66' } },];
 const themeById = (id) => THEMES.find((t) => t.id === id) ?? THEMES[0];
 
 const FEMALE_VOICE = 'avocado_v2:vd3_vd2_brittle_fan'; // 使用者選定：伺服器的女聲
@@ -57,23 +57,23 @@ const ICON = {
 };
 
 const CSS = `
-#phone-tiger{--pt-bw:3px;--pt-r:18px 22px 16px 24px/22px 16px 24px 18px;--pt-off:4px;
+#phone-tiger{--pt-bw:3px;--pt-r:255px 15px 225px 15px/15px 225px 15px 255px;--pt-off:4px;
   font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;font-weight:700;
   color:var(--pt-ink);background:var(--pt-bg);text-align:left;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;
   -webkit-tap-highlight-color:transparent}
-#phone-tiger.pt-flat{--pt-bw:0px;--pt-r:16px;--pt-off:0px;font-family:-apple-system,"PingFang TC","Segoe UI","Microsoft JhengHei",sans-serif;font-weight:600}
+#phone-tiger.pt-flat{--pt-bw:1px;--pt-r:20px;--pt-off:0px;font-family:-apple-system,"PingFang TC","Segoe UI","Microsoft JhengHei",sans-serif;font-weight:600}
 #phone-tiger *{box-sizing:border-box}
 #phone-tiger [hidden]{display:none!important}
 #phone-tiger button{font:inherit;cursor:pointer}
 .pt-scroll{flex:1;overflow-y:auto;padding:24px 16px 12px}
 .pt-col{max-width:640px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
-.pt-card{background:var(--pt-card);border:var(--pt-bw) solid var(--pt-ink);border-radius:var(--pt-r);box-shadow:var(--pt-off) var(--pt-off) 0 var(--pt-shadow);padding:14px 16px}
+.pt-card{background:var(--pt-card);border:var(--pt-bw) solid var(--pt-line);border-radius:var(--pt-r);box-shadow:var(--pt-off) var(--pt-off) 0 var(--pt-shadow);padding:14px 16px}
 .pt-flat .pt-card,.pt-flat .pt-btn,.pt-flat .pt-avatar{box-shadow:0 2px 10px var(--pt-shadow)}
-.pt-btn{color:var(--pt-ink);border:var(--pt-bw) solid var(--pt-ink);border-radius:999px;box-shadow:var(--pt-off) var(--pt-off) 0 var(--pt-shadow);background:var(--pt-card);
+.pt-btn{color:var(--pt-ink);border:var(--pt-bw) solid var(--pt-line);border-radius:999px;box-shadow:var(--pt-off) var(--pt-off) 0 var(--pt-shadow);background:var(--pt-card);
   min-height:48px;padding:8px 18px;display:flex;align-items:center;justify-content:center;gap:10px;font-size:17px;transition:transform .08s}
 .pt-btn:active{transform:translate(2px,2px);box-shadow:calc(var(--pt-off) - 2px) calc(var(--pt-off) - 2px) 0 var(--pt-shadow)}
 .pt-btn:disabled{opacity:.45;cursor:default}
-.pt-avatar{width:192px;height:192px;margin:0 auto;border-radius:50%;border:var(--pt-bw) solid var(--pt-ink);box-shadow:var(--pt-off) var(--pt-off) 0 var(--pt-shadow);
+.pt-avatar{width:192px;height:192px;margin:0 auto;border-radius:50%;border:var(--pt-bw) solid var(--pt-line);box-shadow:var(--pt-off) var(--pt-off) 0 var(--pt-shadow);
   background:#FFD23F;overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:96px;line-height:1}
 .pt-avatar{position:relative}
 .pt-avatar img{width:100%;height:100%;object-fit:cover;display:block}
@@ -106,7 +106,7 @@ const CSS = `
 .pt-main[data-state="thinking"]{filter:saturate(.35)}
 .pt-main[data-state="speaking"]{background:#FFB020;color:#1E1A16}
 .pt-end{min-height:54px;font-size:19px;background:var(--pt-end);color:var(--pt-end-ink)}
-.pt-end.pt-on{background:#E5322B;color:#fff}
+.pt-end.pt-on{background:var(--pt-hang);color:#fff}
 .pt-busy{display:block;margin:2px auto 0;border:0;background:none;color:var(--pt-title);font-size:14px;text-decoration:underline dashed;text-underline-offset:4px}
 .pt-dots::after{content:'';animation:pt-dots 1.2s steps(4) infinite}
 @keyframes pt-dots{0%{content:''}25%{content:'.'}50%{content:'..'}75%{content:'...'}}
@@ -124,10 +124,10 @@ const CSS = `
 .pt-p{font-weight:500;line-height:1.75;margin:0}
 .pt-range{width:100%;accent-color:var(--pt-green)}
 .pt-ticks{display:flex;justify-content:space-between;color:var(--pt-sub);font-size:13px;font-weight:500}
-.pt-select{width:100%;min-height:46px;border:var(--pt-bw) solid var(--pt-ink);border-radius:12px;background:var(--pt-card);color:var(--pt-ink);font:inherit;padding:0 12px}
+.pt-select{width:100%;min-height:46px;border:var(--pt-bw) solid var(--pt-line);border-radius:12px;background:var(--pt-card);color:var(--pt-ink);font:inherit;padding:0 12px}
 .pt-flat .pt-select{border:1px solid #D1D1D6}
 .pt-dots3,.pt-theme .pt-dots3{display:flex;flex:none}
-.pt-dots3 i{display:block;width:20px;height:20px;border-radius:50%;border:2px solid var(--pt-ink);margin-right:-4px}
+.pt-dots3 i{display:block;width:20px;height:20px;border-radius:50%;border:2px solid var(--pt-line);margin-right:-4px}
 .pt-theme{display:flex;align-items:center;gap:14px;width:100%;text-align:left;padding:12px 16px}
 .pt-theme b{display:block;font-size:17px}
 .pt-theme span{display:block;font-size:13px;color:var(--pt-sub)}

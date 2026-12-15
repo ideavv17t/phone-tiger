@@ -42,6 +42,7 @@ window.phoneTigerBridge = {
 ## 版本
 
 - 0.3（2026-12-15）：加上 getStatus；確認 ask 可並行、改介面需求由 ask 直接回覆。
+- 0.5.0（2026-12-15）：新增選用的 voices() → [{ id, name, gender, isDefault }]；speak(sentence, { signal, voice })，voice 合成失敗要拋錯（app 會改用預設聲音重念）。
 - 0.4.6（2026-12-15）：新增選用的 liveGet() → Promise<obj|null>、liveSet(obj|null) → Promise：通話接回狀態存後端（電腦版重建後 localStorage 會被清掉）。app 內容有變馬上存、沒變每 5 秒續存；掛斷時 liveSet(null)。
 - 0.4.4（2026-12-15）：新增選用的 log(event, data)：診斷留痕，Muse 存到後端供查問題；data 只有編號、時間、數量，不含對話內容。事件：boot、resume、waitAnswers、deliver、waitError。
 - 0.4.2（2026-12-15）：新增 waitAnswers(callId, { signal, since, after }) → Promise<{ answers:[{ id, text }], next }>：取回某通電話在 since（ISO 時間）或 after（上次的 next 游標）之後產生的答案（不含「我看看喔」也可），有新答案立刻回，沒有最久約 25 秒回空陣列。用途：平台查資料時會重建頁面，app.js 在 2 分鐘內自動接回同一通並用它取回重建前沒等到的答案。
