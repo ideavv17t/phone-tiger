@@ -78,7 +78,7 @@ export function createCall({
   restartMs = 300,
   errorRestartMs = 1500,
   answerHoldMs = 6000, // 答案回來時使用者在聆聽但還沒開口：最多等這麼久再念
-  fillerText = '我看看喔',
+  fillerText = '', // 使用者要求查資料前不說「我看看喔」，直接去查；要恢復就填字
   fallbackSpeak = null, // (sentence, {signal}) → Promise，伺服器聲音失敗時用
   serverVoice = () => '', // 選的伺服器聲音 id；空字串＝預設聲音
   autoRead: autoReadInitial = true,

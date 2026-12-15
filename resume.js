@@ -90,7 +90,7 @@ export async function recoverAnswers({ bridge, callId, since, spoken = [], deliv
   const log = (event, data) => { try { bridge.log?.(event, { callId, ...data }); } catch { /* 略過 */ } };
   log('resume', { since: since == null ? null : new Date(since).toISOString(), hasWait: typeof bridge.waitAnswers === 'function', spoken: spoken.length });
   if (typeof bridge.waitAnswers !== 'function' || since == null) return 0;
-  const seen = new Set(spoken.map((s) => s.trim()));
+  const seen = new Set([...spoken.map((s) => s.trim()), '我看看喔']); // 平台紀錄裡舊的「我看看喔」不念
   const sinceIso = new Date(since - 2000).toISOString();
   const end = now() + maxMs;
   let after;

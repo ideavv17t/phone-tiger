@@ -54,7 +54,7 @@ test('取回答案：念出重建前沒等到的答案、已念過的不重念�
   };
   const got = [];
   const n = await recoverAnswers({
-    bridge, callId: 'c1', since: Date.UTC(2026, 11, 14, 23, 0), spoken: ['我看看喔'],
+    bridge, callId: 'c1', since: Date.UTC(2026, 11, 14, 23, 0), spoken: [], // 平台紀錄的「我看看喔」不念
     deliver: (a) => { got.push(a); return true; },
   });
   assert.equal(n, 2);

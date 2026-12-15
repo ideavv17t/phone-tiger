@@ -7,7 +7,7 @@ import { createHistory, createRemoteHistory, callSummary, dayKey, hhmm } from '.
 import { createResumer, recoverAnswers } from './resume.js';
 
 export { createCall, CALL, splitSentences };
-export const VERSION = '0.5.3';
+export const VERSION = '0.5.4';
 export const UPDATED = '2026/12/15';
 
 const SETTINGS_KEY = 'phoneTiger.settings';
@@ -247,7 +247,7 @@ export function startApp(root, bridge, deps = {}) {
               <p class="pt-note">打勾後，打開手機小虎、或從背景切回來，就自動開始通話，不用再按「開始通話」；沒打勾就停在小虎打瞌睡，手動按開始通話。勾選存在手機小虎裡，關掉重開也記得住。</p></span></label>
             <label class="pt-card pt-check"><input type="checkbox" data-pt="autoRead"><span>自動朗讀新回覆
               <p class="pt-note">對話開著時，查到的答案回來一律自動念出來，不用點任何按鈕。</p></span></label>
-            <div class="pt-card"><p class="pt-p">我是手機小虎，負責跟你通話；查資料的工作交給電腦小虎。閒聊我馬上回；要查資料時我會先說「我看看喔」，查好再念給你聽。要改頁面的需求，我會說「我已傳清單給主聊天，請您去發送『改』即可。」兩種說完都會繼續對話，不會停在等待畫面。</p></div>
+            <div class="pt-card"><p class="pt-p">我是手機小虎，負責跟你通話；查資料的工作交給電腦小虎。閒聊我馬上回；要查資料時我會直接去查，查好再念給你聽。要改頁面的需求，我會說「我已傳清單給主聊天，請您去發送『改』即可。」兩種說完都會繼續對話，不會停在等待畫面。</p></div>
           </div>
         </div>
         <div data-panel="voice">

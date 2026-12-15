@@ -130,7 +130,7 @@ test('辨識斷線前說的話會保留，接上後一起送出', async () => {
   call.endCall();
 });
 
-test('查資料：先說「我看看喔」，等待時顯示我正在查，答案回來再念', async () => {
+test('查資料：不說「我看看喔」直接去查，等待時顯示我正在查，答案回來再念', async () => {
   let release;
   const { call, rec, player } = setup({
     ask: (q, { onProgress }) => { onProgress({ kind: 'research' }); return new Promise((r) => { release = () => r('查到了。'); }); },
@@ -138,11 +138,11 @@ test('查資料：先說「我看看喔」，等待時顯示我正在查，答�
   call.startCall();
   rec.say('幫我查新聞');
   await tick(50);
-  assert.deepEqual(player.played, ['audio:我看看喔']);
+  assert.deepEqual(player.played, [], '不說「我看看喔」');
   assert.equal(call.state, CALL.THINKING);
   release();
   await tick(30);
-  assert.deepEqual(player.played, ['audio:我看看喔', 'audio:查到了。']);
+  assert.deepEqual(player.played, ['audio:查到了。']);
   assert.equal(call.state, CALL.LISTENING);
   call.endCall();
 });
@@ -192,7 +192,7 @@ test('答案回來時剛按打斷、還沒開口：先讓使用者問完第二�
   call.startCall();
   rec.say('第一題');
   await tick(60);
-  assert.equal(call.state, CALL.SPEAKING, '正在念「我看看喔」');
+  assert.equal(call.state, CALL.THINKING, '正在查（我正在查）');
   call.mainButton(); // 打斷，準備問第二題
   assert.equal(call.state, CALL.LISTENING);
   releases['第一題'](); // 第一題剛好查回來，使用者還沒開口
