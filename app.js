@@ -7,7 +7,7 @@ import { createHistory, createRemoteHistory, callSummary, dayKey, hhmm } from '.
 import { createResumer, recoverAnswers } from './resume.js';
 
 export { createCall, CALL, splitSentences };
-export const VERSION = '0.4.5';
+export const VERSION = '0.4.6';
 export const UPDATED = '2026/12/15';
 
 const SETTINGS_KEY = 'phoneTiger.settings';
@@ -305,7 +305,9 @@ export function startApp(root, bridge, deps = {}) {
     'main', 'end', 'busy', 'modal', 'modalBody', 'modalClose',
   ].map((k) => [k, $(k)]));
 
-  const resumer = deps.resumer ?? createResumer();
+  const live = typeof bridge.liveGet === 'function' && typeof bridge.liveSet === 'function'
+    ? { get: () => bridge.liveGet(), set: (v) => bridge.liveSet(v) } : null;
+  const resumer = deps.resumer ?? createResumer({ remote: live });
   const resumeCtrl = new AbortController();
   let recovering = 0; // 接回後還在取回重建前答案時算 1，避免再次重建時漏掉那個答案
   const waiting = (n = call.pending) => n + recovering;
@@ -614,22 +616,25 @@ export function startApp(root, bridge, deps = {}) {
   if (!recognizer) showError('這個瀏覽器不支援語音辨識，請用打字');
   const autoStart = () => { if (settings.autoStart && recognizer && !call.inCall) call.startCall(); };
   // 平台查資料時會重建頁面：2 分鐘內的通話自動接回，並取回重建前沒等到的答案
-  const back = resumer.pendingResume();
-  try {
-    let storageOk = false;
-    try { localStorage.setItem('phoneTiger.probe', '1'); storageOk = localStorage.getItem('phoneTiger.probe') === '1'; } catch { /* 不能存 */ }
-    bridge.log?.('boot', { version: VERSION, resumed: Boolean(back), storageOk });
-  } catch { /* 診斷失敗不影響使用 */ }
-  if (back) {
-    recovering = 1;
-    if (back.inCall) call.startCall({ resume: back.callId });
-    const answered = back.inCall ? call.expectAnswer() : () => {}; // 畫面顯示「我正在查」，答案回來就念
-    recoverAnswers({ bridge, callId: back.callId, since: back.since, spoken: back.spoken, deliver: (a) => call.deliver(a), signal: resumeCtrl.signal })
-      .catch(() => {})
-      .finally(() => { recovering = 0; answered(); });
-  } else {
-    autoStart();
-  }
+  (async () => {
+    const back = await resumer.findResume();
+    if (call.inCall) return; // 讀後端時使用者已自己開始通話
+    try {
+      let storageOk = false;
+      try { localStorage.setItem('phoneTiger.probe', '1'); storageOk = localStorage.getItem('phoneTiger.probe') === '1'; } catch { /* 不能存 */ }
+      bridge.log?.('boot', { version: VERSION, resumed: Boolean(back), storageOk });
+    } catch { /* 診斷失敗不影響使用 */ }
+    if (back) {
+      recovering = 1;
+      if (back.inCall) call.startCall({ resume: back.callId });
+      const answered = back.inCall ? call.expectAnswer() : () => {}; // 畫面顯示「我正在查」，答案回來就念
+      recoverAnswers({ bridge, callId: back.callId, since: back.since, spoken: back.spoken, deliver: (a) => call.deliver(a), signal: resumeCtrl.signal })
+        .catch(() => {})
+        .finally(() => { recovering = 0; answered(); });
+    } else {
+      autoStart();
+    }
+  })();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') autoStart(); });
 
   return call;

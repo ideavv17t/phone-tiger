@@ -5,11 +5,33 @@ const KEY = 'phoneTiger.live';
 export const RESUME_MAX_AGE = 120000; // 2 分鐘內算同一通（跟正式版一樣）
 const SPOKEN_KEEP = 20;
 
-export function createResumer({ storage, now = () => Date.now() } = {}) {
+/**
+ * remote：{ get(): Promise<obj|null>, set(obj|null): Promise }，Muse 的 bridge.liveGet/liveSet。
+ * 電腦版頁面重建後 localStorage 會被清掉，所以同時存在後端；讀的時候後端優先。
+ */
+export function createResumer({ storage, now = () => Date.now(), remote = null } = {}) {
   let store = storage;
   if (!store) { try { store = globalThis.localStorage; } catch { store = null; } }
   const read = () => { try { return JSON.parse(store?.getItem(KEY) || 'null'); } catch { return null; } };
-  const write = (v) => { try { store?.setItem(KEY, JSON.stringify(v)); } catch { /* 存不了就算了 */ } };
+  let sentKey = '';
+  let sentAt = 0;
+  const write = (v) => {
+    try { store?.setItem(KEY, JSON.stringify(v)); } catch { /* 存不了就算了 */ }
+    if (!remote) return;
+    // 後端：內容有變（換通話、開始／結束等待、念了新答案）馬上存；沒變每 5 秒續一次時間
+    const key = JSON.stringify([v.callId, v.pendingSince, v.spoken.length, v.inCall]);
+    if (key === sentKey && now() - sentAt < 5000) return;
+    sentKey = key;
+    sentAt = now();
+    Promise.resolve().then(() => remote.set(v)).catch(() => {});
+  };
+  const toResume = (v) => {
+    if (!v?.callId || typeof v.at !== 'number' || now() - v.at > RESUME_MAX_AGE) return null;
+    live = { ...v, spoken: Array.isArray(v.spoken) ? v.spoken : [] };
+    // 沒記到「有問題在等」也往回找 15 秒，防重建比記錄還快；念過的答案會被濾掉
+    const since = typeof v.pendingSince === 'number' ? v.pendingSince : v.at - 15000;
+    return { callId: v.callId, since, spoken: live.spoken, inCall: v.inCall !== false };
+  };
 
   let live = null; // { callId, at, pendingSince, spoken: [答案文字…] }
 
@@ -31,15 +53,23 @@ export function createResumer({ storage, now = () => Date.now() } = {}) {
       write(live);
     },
     /** 使用者自己掛斷：不再接回。 */
-    clear() { live = null; try { store?.removeItem?.(KEY); } catch { /* 略過 */ } },
+    clear() {
+      live = null;
+      sentKey = '';
+      try { store?.removeItem?.(KEY); } catch { /* 略過 */ }
+      if (remote) Promise.resolve().then(() => remote.set(null)).catch(() => {});
+    },
     /** 頁面打開時：有沒有要接回的通話？回 { callId, since, spoken } 或 null。 */
-    pendingResume() {
-      const v = read();
-      if (!v?.callId || typeof v.at !== 'number' || now() - v.at > RESUME_MAX_AGE) return null;
-      live = { ...v, spoken: Array.isArray(v.spoken) ? v.spoken : [] };
-      // 沒記到「有問題在等」也往回找 15 秒，防重建比記錄還快；念過的答案會被濾掉
-      const since = typeof v.pendingSince === 'number' ? v.pendingSince : v.at - 15000;
-      return { callId: v.callId, since, spoken: live.spoken, inCall: v.inCall !== false };
+    pendingResume() { return toResume(read()); },
+    /** 同上，但先問後端（電腦版重建後本機資料會被清掉）；後端讀不到再看本機。 */
+    async findResume() {
+      if (remote) {
+        try {
+          const back = toResume(await remote.get());
+          if (back) return back;
+        } catch { /* 讀不到就看本機 */ }
+      }
+      return toResume(read());
     },
   };
 }

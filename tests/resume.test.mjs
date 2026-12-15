@@ -68,3 +68,25 @@ test('取回答案：bridge 沒有 waitAnswers 或沒有在等的查資料就不
   assert.equal(await recoverAnswers({ bridge: {}, callId: 'c', since: 1, deliver: () => true }), 0);
   assert.equal(await recoverAnswers({ bridge: { waitAnswers: async () => ({}) }, callId: 'c', since: null, deliver: () => true }), 0);
 });
+
+test('電腦版重建後本機資料被清掉：從後端（liveGet/liveSet）接回', async () => {
+  let t = 3_000_000;
+  let saved = null;
+  const remote = { get: async () => saved, set: async (v) => { saved = v ? JSON.parse(JSON.stringify(v)) : null; } };
+  const a = createResumer({ storage: memStore(), now: () => t, remote });
+  a.beat({ callId: 'c7', pending: 1, inCall: false });
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(saved.callId, 'c7');
+
+  t += 4000; // 重建：本機是新的空白儲存
+  const b = createResumer({ storage: memStore(), now: () => t, remote });
+  const back = await b.findResume();
+  assert.equal(back.callId, 'c7');
+  assert.equal(back.since, 3_000_000);
+  assert.equal(back.inCall, false);
+
+  b.clear();
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(saved, null);
+  assert.equal(await createResumer({ storage: memStore(), now: () => t, remote }).findResume(), null);
+});
