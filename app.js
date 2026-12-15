@@ -7,7 +7,7 @@ import { createHistory, createRemoteHistory, callSummary, dayKey, hhmm } from '.
 import { createResumer, recoverAnswers } from './resume.js';
 
 export { createCall, CALL, splitSentences };
-export const VERSION = '0.5.7';
+export const VERSION = '0.5.8';
 export const UPDATED = '2026/12/15';
 
 const SETTINGS_KEY = 'phoneTiger.settings';
@@ -16,19 +16,23 @@ const PAGE_SIZE = 10;
 
 // ---- 主題（名稱與說明照正式頁）----
 export const THEMES = [
-  // 色值來源：Muse 提供的正式版主題表（2026-12-15）。line＝邊框，shadow＝邊框色 40%，hang＝通話中的結束通話鈕。
+  // 色值來源：Muse 從舊版原始碼原文貼出的 CSS（docs/legacy-css.md）。
+  // accent＝開始通話（--call），green＝送出／選中分頁（--accent），end＝沒通話的結束通話鈕，hang＝通話中的結束通話鈕。
+  // line／shadow／soff＝卡片和小按鈕的邊線、陰影、陰影位移；callShadow＝開始／結束通話鈕的陰影（這兩顆固定白邊）。
+  // 每個主題都要列齊所有鍵，切換主題時才不會殘留上一個主題的值。
   { id: 'tomato', name: '番茄紅暖屋', desc: '陶土磚紅底、奶油白卡、亮青色按鈕',
-    v: { bg: '#C6452C', card: '#FFF6E8', ink: '#2A1A10', line: '#1C130D', sub: '#7C5A44', accent: '#06D9D9', accentInk: '#1C130D', end: '#3A3838', endInk: '#FFFFFF', hang: '#E81E1E', green: '#33755F', soft: '#E6A08F', title: '#FFF6E8', me: '#CFE8DC', shadow: '#1C130D66' } },
+    v: { bg: '#C6452C', card: '#FFF6E8', ink: '#2A1A10', line: '#1C130D', sub: '#7C5A44', accent: '#06D9D9', accentInk: '#1C130D', end: '#3A3A3C', endInk: '#FFFFFF', hang: '#E81E1E', hangInk: '#FFF6E8', green: '#33755F', greenInk: '#FFF6E8', title: '#FFF6E8', gear: '#FFFFFF', me: '#CFE8DC', avatarBg: '#FFFFFF', shadow: '#1C130D66', soff: '3px', callShadow: '#1C130D66' } },
   { id: 'cream', name: '小虎奶油黃', desc: '奶油底、黃色、粗黑邊',
-    v: { bg: '#FFF1CF', card: '#FFFDF5', ink: '#2A1A10', line: '#1C130D', sub: '#7C5A44', accent: '#FFC90E', accentInk: '#1C130D', end: '#2B2724', endInk: '#FFFFFF', hang: '#E81E1E', green: '#33755F', soft: '#FFE9B0', title: '#2A1A10', me: '#FFE08A', shadow: '#1C130D66' } },
+    v: { bg: '#FFF1CF', card: '#FFFDF5', ink: '#2A1A10', line: '#1C130D', sub: '#7C5A44', accent: '#FFC90E', accentInk: '#1C130D', end: '#3A3A3C', endInk: '#FFFFFF', hang: '#E81E1E', hangInk: '#FFFFFF', green: '#E8A100', greenInk: '#1C130D', title: '#2A1A10', gear: '#000000', me: '#FFE08A', avatarBg: '#4DB8E6', shadow: '#1C130D66', soff: '3px', callShadow: '#1C130D66' } },
   { id: 'sky', name: '藍天粉紅糖', desc: '亮藍底、粉紅按鈕、黃色標題',
-    v: { bg: '#2196E8', card: '#FFFFFF', ink: '#14213D', line: '#102A43', sub: '#5A6B8A', accent: '#FF5DA2', accentInk: '#FFFFFF', end: '#102A43', endInk: '#FFFFFF', hang: '#D90429', green: '#0E9F6E', soft: '#FFE0EF', title: '#FFD23F', me: '#FFD6E8', shadow: '#102A4366' } },
+    v: { bg: '#2196E8', card: '#FFFFFF', ink: '#14213D', line: '#102A43', sub: '#5A6B8A', accent: '#FF5DA2', accentInk: '#FFFFFF', end: '#3A3A3C', endInk: '#FFFFFF', hang: '#D90429', hangInk: '#FFFFFF', green: '#E83E8C', greenInk: '#FFFFFF', title: '#FFD23F', gear: '#FFFFFF', me: '#FFD6E8', avatarBg: '#FFFFFF', shadow: '#102A4366', soff: '3px', callShadow: '#102A4366' } },
+  // 蘋果白白：舊版結束通話鈕不論有沒有通話都是白底黑字。
   { id: 'apple', name: '蘋果白白', desc: '蘋果風格：乾淨白與淺灰、圓角、細緻陰影', flat: true,
-    v: { bg: '#F5F5F7', card: '#FFFFFF', ink: '#1D1D1F', line: '#D2D2D7', sub: '#6E6E73', accent: '#0071E3', accentInk: '#FFFFFF', end: '#E8E8ED', endInk: '#1D1D1F', hang: '#FF3B30', green: '#248A3D', soft: '#E8E8ED', title: '#1D1D1F', me: '#E3F0FD', shadow: 'rgba(0,0,0,.08)' } },
+    v: { bg: '#F5F5F7', card: '#FFFFFF', ink: '#1D1D1F', line: '#D2D2D7', sub: '#6E6E73', accent: '#0071E3', accentInk: '#FFFFFF', end: '#FFFFFF', endInk: '#1D1D1F', hang: '#FFFFFF', hangInk: '#1D1D1F', green: '#0071E3', greenInk: '#FFFFFF', title: '#1D1D1F', gear: '#000000', me: '#E3F0FD', avatarBg: '#FFFFFF', shadow: 'rgba(0,0,0,.08)', soff: '0px', callShadow: 'rgba(0,0,0,.08)' } },
   { id: 'night', name: '深夜星空', desc: '深靛藍夜空底、霧藍灰配柔和灰白，開始通話是純黑色',
-    v: { bg: '#131A36', card: '#1E2748', ink: '#E6E4DC', line: '#9AA3BD', sub: '#9AA3BD', accent: '#000000', accentInk: '#FFFFFF', end: '#5F7195', endInk: '#EEF0F4', hang: '#934040', green: '#6F9A84', soft: '#2E385C', title: '#E6E4DC', me: '#2A3358', shadow: '#0B0F2466' } },
+    v: { bg: '#131A36', card: '#1E2748', ink: '#E6E4DC', line: '#C3CADB', sub: '#9AA3BD', accent: '#000000', accentInk: '#FFFFFF', end: '#3A3A3C', endInk: '#FFFFFF', hang: '#934040', hangInk: '#F3ECEC', green: '#5F7195', greenInk: '#EEF0F4', title: '#E6E4DC', gear: '#D8DCE6', me: '#2A3358', avatarBg: '#707E9C', shadow: 'rgba(0,0,0,.45)', soff: '4px', callShadow: '#0B0F2466' } },
   { id: 'retro', name: '復古墨綠紙', desc: '墨綠底、舊紙卡片、胡桃木色按鈕，像老書房',
-    v: { bg: '#1E4034', card: '#F2E7CF', ink: '#26332A', line: '#14261E', sub: '#6F6250', accent: '#A34D1C', accentInk: '#F2E7CF', end: '#3A2E22', endInk: '#F2E7CF', hang: '#8F3A26', green: '#2F6B52', soft: '#E3D3AC', title: '#F2E7CF', me: '#DCC9A3', shadow: '#14261E66' } },];
+    v: { bg: '#1E4034', card: '#F2E7CF', ink: '#26332A', line: '#F2E7CF', sub: '#6F6250', accent: '#A34D1C', accentInk: '#F2E7CF', end: '#3A3A3C', endInk: '#FFFFFF', hang: '#8F3A26', hangInk: '#F2E7CF', green: '#2F6B52', greenInk: '#F2E7CF', title: '#F2E7CF', gear: '#F2E7CF', me: '#DCC9A3', avatarBg: '#F2E7CF', shadow: 'rgba(0,0,0,.4)', soff: '4px', callShadow: '#14261E66' } },];
 const themeById = (id) => THEMES.find((t) => t.id === id) ?? THEMES[0];
 
 const FEMALE_VOICE = 'avocado_v2:vd3_vd2_brittle_fan'; // 使用者選定：伺服器的女聲
@@ -65,16 +69,18 @@ const CSS = `
 #phone-tiger *{box-sizing:border-box}
 #phone-tiger [hidden]{display:none!important}
 #phone-tiger button{font:inherit;cursor:pointer}
+#phone-tiger .pt-btn{font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;font-weight:900}
 .pt-scroll{flex:1;overflow-y:auto;padding:24px 16px 12px}
 .pt-col{max-width:640px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
 .pt-card{background:var(--pt-card);border:var(--pt-bw) solid var(--pt-line);border-radius:var(--pt-r);box-shadow:var(--pt-off) var(--pt-off) 0 var(--pt-shadow);padding:14px 16px}
-.pt-flat .pt-card,.pt-flat .pt-btn,.pt-flat .pt-avatar{box-shadow:0 2px 10px var(--pt-shadow)}
-.pt-btn{color:var(--pt-ink);border:var(--pt-bw) solid var(--pt-line);border-radius:999px;box-shadow:var(--pt-off) var(--pt-off) 0 var(--pt-shadow);background:var(--pt-card);
+.pt-flat .pt-card,.pt-flat .pt-btn,.pt-flat .pt-avatar{box-shadow:0 4px 16px var(--pt-shadow)}
+.pt-btn{color:var(--pt-ink);border:2.5px solid var(--pt-line);border-radius:999px;box-shadow:var(--pt-soff) var(--pt-soff) 0 var(--pt-shadow);background:var(--pt-card);
   min-height:48px;padding:8px 18px;display:flex;align-items:center;justify-content:center;gap:10px;font-size:17px;transition:transform .08s}
-.pt-btn:active{transform:translate(2px,2px);box-shadow:calc(var(--pt-off) - 2px) calc(var(--pt-off) - 2px) 0 var(--pt-shadow)}
+.pt-flat .pt-btn{border-width:1px}
+.pt-btn:active{transform:scale(.98)}
 .pt-btn:disabled{opacity:.45;cursor:default}
 .pt-avatar{width:192px;height:192px;margin:0 auto;border-radius:50%;border:var(--pt-bw) solid var(--pt-line);box-shadow:var(--pt-off) var(--pt-off) 0 var(--pt-shadow);
-  background:#FFD23F;overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:96px;line-height:1}
+  background:var(--pt-avatar-bg);overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:96px;line-height:1}
 .pt-avatar{position:relative}
 .pt-avatar img{width:100%;height:100%;object-fit:cover;display:block}
 .pt-eye{position:absolute;display:none;aspect-ratio:1;box-sizing:border-box;border-radius:50%;border:4px solid #141005;background:radial-gradient(circle,#f9cf2e 0%,#f5c400 60%,#f0b900 100%)}
@@ -85,6 +91,7 @@ const CSS = `
 .pt-row{display:flex;align-items:center;justify-content:space-between}
 .pt-status{font-size:24px;color:var(--pt-title)}
 .pt-icon{border:0;background:none;padding:8px;color:var(--pt-title);display:flex}
+.pt-icon[data-pt="gear"]{color:var(--pt-gear)}
 .pt-caption{font-size:19px;line-height:1.7;max-height:42vh;overflow-y:auto}
 .pt-caption .pt-now{background:var(--pt-me);border-radius:6px}
 .pt-caption .pt-live{color:var(--pt-sub)}
@@ -97,16 +104,20 @@ const CSS = `
 .pt-dict.pt-on{background:var(--pt-accent);color:var(--pt-accent-ink)}
 .pt-tcol{display:flex;flex-direction:column;gap:10px;flex:none}
 .pt-round{width:74px;height:74px;padding:0;border-radius:50%}
-.pt-send{background:var(--pt-green);color:#fff}
-.pt-clear{background:var(--pt-soft);color:var(--pt-ink)}
+.pt-send{background:var(--pt-green);color:var(--pt-green-ink)}
+.pt-clear{background:var(--pt-card);color:var(--pt-ink)}
 .pt-error{color:#fff;background:#B3261E;border-radius:10px;padding:6px 10px;text-align:center;font-size:15px}
 .pt-dock{position:sticky;bottom:0;padding:8px 16px 10px;background:var(--pt-bg)}
 .pt-dock .pt-col{gap:10px}
 .pt-main{min-height:58px;font-size:19px;background:var(--pt-accent);color:var(--pt-accent-ink)}
-.pt-main[data-state="thinking"]{filter:saturate(.35)}
-.pt-main[data-state="speaking"]{background:#FFB020;color:#1E1A16}
 .pt-end{min-height:54px;font-size:19px;background:var(--pt-end);color:var(--pt-end-ink)}
-.pt-end.pt-on{background:var(--pt-hang);color:#fff}
+.pt-end.pt-on{background:var(--pt-hang);color:var(--pt-hang-ink)}
+.pt-main,.pt-end,.pt-flat .pt-main,.pt-flat .pt-end{border:2.5px solid #FFFFFF;box-shadow:5px 5px 0 var(--pt-call-shadow)}
+.pt-flat .pt-main,.pt-flat .pt-end{box-shadow:0 4px 16px var(--pt-call-shadow)}
+.pt-avwrap{position:relative;width:192px;height:192px;margin:0 auto}
+.pt-avwrap .pt-avatar{margin:0}
+.pt-ring{position:absolute;inset:-10px;z-index:10;border-radius:9999px;padding:5px;background:conic-gradient(from 210deg,#fff3c4,#ffe79a,#fff6d5,#ffdf8e,#fff3c4);-webkit-mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);mask-composite:exclude;pointer-events:none;animation:pt-ring 1.1s ease-in-out infinite}
+@keyframes pt-ring{0%,100%{opacity:1;filter:brightness(1.08) drop-shadow(0 0 14px rgba(255,220,130,0.95));transform:scale(1)}50%{opacity:0.55;filter:brightness(0.98) drop-shadow(0 0 4px rgba(255,220,130,0.55));transform:scale(0.985)}}
 .pt-busy{display:block;margin:2px auto 0;border:0;background:none;color:var(--pt-title);font-size:14px;text-decoration:underline dashed;text-underline-offset:4px}
 .pt-dots::after{content:'';animation:pt-dots 1.2s steps(4) infinite}
 @keyframes pt-dots{0%{content:''}25%{content:'.'}50%{content:'..'}75%{content:'...'}}
@@ -116,7 +127,7 @@ const CSS = `
 .pt-ver small{display:block;font-size:12px;font-weight:500;opacity:.85}
 .pt-tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
 .pt-tabs .pt-btn{min-height:46px;padding:6px}
-.pt-tabs .pt-btn[aria-selected="true"]{background:var(--pt-green);color:#fff}
+.pt-tabs .pt-btn[aria-selected="true"]{background:var(--pt-green);color:var(--pt-green-ink)}
 .pt-label{color:var(--pt-title);font-size:17px;margin:4px 0 -4px}
 .pt-check{display:flex;gap:12px;align-items:flex-start}
 .pt-check input{width:24px;height:24px;margin:2px 0 0;accent-color:var(--pt-green);flex:none}
@@ -209,7 +220,7 @@ export function startApp(root, bridge, deps = {}) {
   root.innerHTML = `
     <div class="pt-scroll">
       <div class="pt-col" data-pt="home">
-        <div class="pt-avatar" data-pt="avatar" aria-hidden="true"></div>
+        <div class="pt-avwrap"><div class="pt-avatar" data-pt="avatar" aria-hidden="true"></div><i class="pt-ring" data-pt="ring" aria-hidden="true" hidden></i></div>
         <div class="pt-row">
           <button class="pt-icon" data-pt="mute" type="button" aria-label="靜音切換">${ICON.speaker}</button>
           <div class="pt-status" data-pt="status">小虎打瞌睡</div>
@@ -308,11 +319,11 @@ export function startApp(root, bridge, deps = {}) {
     </div></div>
     <div class="pt-modal" data-pt="modal" hidden><div class="pt-card" role="dialog" aria-modal="true">
       <h3>查資料中／主聊天等待中</h3><div data-pt="modalBody"></div>
-      <button class="pt-btn" data-pt="modalClose" type="button" style="background:var(--pt-green);color:#fff">關閉</button>
+      <button class="pt-btn" data-pt="modalClose" type="button" style="background:var(--pt-green);color:var(--pt-green-ink)">關閉</button>
     </div></div>`;
   const $ = (k) => root.querySelector(`[data-pt="${k}"]`);
   const ui = Object.fromEntries([
-    'home', 'settings', 'avatar', 'mute', 'status', 'gear', 'caption', 'info', 'type', 'input', 'dict', 'clear', 'error',
+    'home', 'settings', 'avatar', 'ring', 'mute', 'status', 'gear', 'caption', 'info', 'type', 'input', 'dict', 'clear', 'error',
     'back', 'autoStart', 'autoRead', 'rateLabel', 'rate', 'try', 'voice', 'serverVoiceCard', 'tryServer', 'serverVoice', 'pitchLabel', 'pitch', 'themeBtn', 'themeList',
     'day', 'prevDay', 'nextDay', 'dayNote', 'calls', 'pager', 'prevPage', 'nextPage',
     'main', 'end', 'busy', 'modal', 'modalBody', 'modalClose',
@@ -409,6 +420,7 @@ export function startApp(root, bridge, deps = {}) {
         inCallNow = on;
         ui.status.textContent = on ? '小虎電話中' : '小虎打瞌睡';
         setAvatar(on ? 'phone' : 'sleep');
+        ui.ring.hidden = !on; // 通話中頭像外圍的微黃發光光圈（舊版 avatar-active-ring）
         ui.end.classList.toggle('pt-on', on);
         ui.type.hidden = on;
         if (on) { history.startCall(); beat(); } else { history.endCall(); resumer.clear(); resumeCtrl.abort(); setCaption(''); ui.info.textContent = ''; }
