@@ -7,7 +7,7 @@ import { createHistory, createRemoteHistory, callSummary, dayKey, hhmm } from '.
 import { createResumer, recoverAnswers } from './resume.js';
 
 export { createCall, CALL, splitSentences };
-export const VERSION = '0.5.5';
+export const VERSION = '0.5.6';
 export const UPDATED = '2026/12/15';
 
 const SETTINGS_KEY = 'phoneTiger.settings';

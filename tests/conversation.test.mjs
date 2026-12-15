@@ -27,7 +27,7 @@ function fakePlayer({ playMs = 2 } = {}) {
   return p;
 }
 
-function setup({ ask, speak, playMs, silenceMs = 20, fallbackSpeak = null, autoRead = true, answerHoldMs = 15 } = {}) {
+function setup({ ask, speak, playMs, silenceMs = 20, fallbackSpeak = null, autoRead = true, answerHoldMs = 15, silentCharMs = 1 } = {}) {
   const rec = fakeRecognizer();
   const player = fakePlayer({ playMs });
   const log = { states: [], answers: [], errors: [], reading: [], pending: [], questions: [], spoken: [] };
@@ -36,7 +36,7 @@ function setup({ ask, speak, playMs, silenceMs = 20, fallbackSpeak = null, autoR
     speak: speak ?? (async (s) => `audio:${s}`),
   };
   const call = createCall({
-    bridge, player, recognizer: rec, silenceMs, restartMs: 5, errorRestartMs: 10, fallbackSpeak, autoRead, answerHoldMs,
+    bridge, player, recognizer: rec, silenceMs, restartMs: 5, errorRestartMs: 10, fallbackSpeak, autoRead, answerHoldMs, silentCharMs,
     on: {
       state: (s) => log.states.push(s),
       answer: (a) => log.answers.push(a),
@@ -346,6 +346,23 @@ test('打過電話、結束通話後再打字送出：照常回答，不會一�
   await tick(30);
   assert.deepEqual(log.errors, []);
   assert.deepEqual(log.answers, ['答:現在有下雨嗎。']);
+});
+
+test('念答案時按靜音：只是沒聲音，字幕照速度一句一句往下走，不會馬上跳回聆聽', async () => {
+  const { call, rec, player, log } = setup({ ask: async () => '第一句話。第二句話。第三句話。', playMs: 30, silentCharMs: 10 });
+  call.startCall();
+  rec.say('問');
+  await tick(40);
+  assert.equal(call.state, CALL.SPEAKING);
+  call.setMuted(true);
+  await tick(40);
+  assert.equal(call.state, CALL.SPEAKING, '靜音後仍在念（只是沒聲音）');
+  assert.ok(log.reading.length < 3, '字幕不會一下子跳到最後');
+  await tick(1000);
+  assert.deepEqual(log.reading.slice(-1), ['3/3']);
+  assert.equal(call.state, CALL.LISTENING, '字幕走完才回到聆聽');
+  assert.ok(!player.played.includes('第三句話。') && !player.played.includes('audio:第三句話。'), '靜音後的句子不出聲');
+  call.endCall();
 });
 
 // ---- v0.4：備援聲音、自動朗讀 ----

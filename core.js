@@ -78,6 +78,7 @@ export function createCall({
   restartMs = 300,
   errorRestartMs = 1500,
   answerHoldMs = 6000, // 答案回來時使用者在聆聽但還沒開口：最多等這麼久再念
+  silentCharMs = 250, // 通話中靜音時，字幕每個字停留多久（約等於念的速度）
   fillerText = '', // 使用者要求查資料前不說「我看看喔」，直接去查；要恢復就填字
   fallbackSpeak = null, // (sentence, {signal}) → Promise，伺服器聲音失敗時用
   serverVoice = () => '', // 選的伺服器聲音 id；空字串＝預設聲音
@@ -276,6 +277,14 @@ export function createCall({
     listen();
   }
 
+  function waitAbortable(ms, signal) {
+    return new Promise((resolve) => {
+      if (signal.aborted) { resolve(); return; }
+      const t = setTimeout(resolve, ms);
+      signal.addEventListener('abort', () => { clearTimeout(t); resolve(); }, { once: true });
+    });
+  }
+
   async function read({ sentences }, ctrl) {
     const { signal } = ctrl;
     const total = sentences.length;
@@ -289,7 +298,12 @@ export function createCall({
     for (let i = 0; i < total; i += 1) {
       if (signal.aborted) return;
       emit('reading', { index: i, total, sentences });
-      if (silent()) { next = null; continue; }
+      if (silent()) {
+        next = null;
+        // 通話中按靜音：只是沒聲音，字幕照念的速度一句一句往下走，念完才回到聆聽
+        if (inCall && autoRead && muted()) await waitAbortable(Math.max(3, sentences[i].length) * silentCharMs, signal);
+        continue;
+      }
       let audio;
       try {
         audio = await (next ?? synth(i));
