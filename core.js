@@ -77,6 +77,7 @@ export function createCall({
   silenceMs = 2500,
   restartMs = 300,
   errorRestartMs = 1500,
+  answerHoldMs = 6000, // 答案回來時使用者在聆聽但還沒開口：最多等這麼久再念
   fillerText = '我看看喔',
   fallbackSpeak = null, // (sentence, {signal}) → Promise，伺服器聲音失敗時用
   serverVoice = () => '', // 選的伺服器聲音 id；空字串＝預設聲音
@@ -186,6 +187,7 @@ export function createCall({
     stopRecognizer();
     emit('question', text);
     ask(text);
+    pump(); // 問題已存起來，接著念先前等著的答案
   }
 
   function ask(text) {
@@ -231,13 +233,25 @@ export function createCall({
     pump();
   }
 
+  // 答案回來時使用者正在聆聽（按了打斷、想問下一題）：先等他問完，第二題送出後再念第一題的答案。
+  // 一直沒開口才念，不讓答案卡住。
+  let holdTimer = null;
+  let holdSince = 0;
   function userIsTalking() {
-    return state === CALL.LISTENING && bufferText().length > 0;
+    if (state !== CALL.LISTENING || !inCall) return false;
+    if (bufferText().length > 0) return true; // 問到一半：送出時再念（submit 會叫 pump）
+    if (!holdSince) holdSince = Date.now();
+    const left = answerHoldMs - (Date.now() - holdSince);
+    if (left <= 0) return false; // 等了一陣子都沒開口 → 直接念
+    if (!holdTimer) holdTimer = setTimeout(() => { holdTimer = null; pump(); }, left);
+    return true;
   }
 
   function pump() {
     if (speaking || queue.length === 0) return;
-    if (userIsTalking()) return; // 使用者正在說話，等他送出後再念
+    if (userIsTalking()) return;
+    holdTimer = clearTimer(holdTimer);
+    holdSince = 0;
     const item = queue.shift();
     speaking = true;
     stopRecognizer();
@@ -257,8 +271,8 @@ export function createCall({
   function afterSpeaking(lastKind) {
     if (queue.length) { pump(); return; }
     if (!inCall) { setState(CALL.IDLE); return; }
-    // 剛說完「我看看喔」而且還在查 → 顯示「我正在查」；其他情況念完自動恢復聆聽
-    if (lastKind === 'filler' && pending > 0) { setState(CALL.THINKING); return; }
+    // 還有問題在查（剛說完「我看看喔」，或念完第一題、第二題還在查）→ 顯示「我正在查」；都查完才恢復聆聽
+    if (pending > 0) { setState(CALL.THINKING); return; }
     listen();
   }
 
@@ -324,6 +338,7 @@ export function createCall({
     speaking = false;
     queue.length = 0;
     pending = 0;
+    holdTimer = clearTimer(holdTimer); holdSince = 0;
     stopRecognizer();
     resetBuffer();
     player.shutdown();

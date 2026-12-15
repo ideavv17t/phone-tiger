@@ -1,6 +1,6 @@
 {
   "name": "phone-tiger",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "private": true,
   "type": "module",
   "description": "手機小虎：手機語音網頁",

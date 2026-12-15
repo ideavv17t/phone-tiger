@@ -27,7 +27,7 @@ function fakePlayer({ playMs = 2 } = {}) {
   return p;
 }
 
-function setup({ ask, speak, playMs, silenceMs = 20, fallbackSpeak = null, autoRead = true } = {}) {
+function setup({ ask, speak, playMs, silenceMs = 20, fallbackSpeak = null, autoRead = true, answerHoldMs = 15 } = {}) {
   const rec = fakeRecognizer();
   const player = fakePlayer({ playMs });
   const log = { states: [], answers: [], errors: [], reading: [], pending: [], questions: [], spoken: [] };
@@ -36,7 +36,7 @@ function setup({ ask, speak, playMs, silenceMs = 20, fallbackSpeak = null, autoR
     speak: speak ?? (async (s) => `audio:${s}`),
   };
   const call = createCall({
-    bridge, player, recognizer: rec, silenceMs, restartMs: 5, errorRestartMs: 10, fallbackSpeak, autoRead,
+    bridge, player, recognizer: rec, silenceMs, restartMs: 5, errorRestartMs: 10, fallbackSpeak, autoRead, answerHoldMs,
     on: {
       state: (s) => log.states.push(s),
       answer: (a) => log.answers.push(a),
@@ -180,6 +180,48 @@ test('使用者正在說話時答案先不念，送出後再念', async () => {
   rec.say('第二題');
   await tick(120);
   assert.deepEqual(player.played, ['audio:一答。', 'audio:二答。']);
+  call.endCall();
+});
+
+test('答案回來時剛按打斷、還沒開口：先讓使用者問完第二題，存起來，再念第一題答案', async () => {
+  const releases = {};
+  const { call, rec, player, log } = setup({
+    silenceMs: 40, playMs: 200, answerHoldMs: 300,
+    ask: (q, { onProgress }) => { onProgress({ kind: 'research' }); return new Promise((r) => { releases[q] = () => r(`${q}的答案。`); }); },
+  });
+  call.startCall();
+  rec.say('第一題');
+  await tick(60);
+  assert.equal(call.state, CALL.SPEAKING, '正在念「我看看喔」');
+  call.mainButton(); // 打斷，準備問第二題
+  assert.equal(call.state, CALL.LISTENING);
+  releases['第一題'](); // 第一題剛好查回來，使用者還沒開口
+  await tick(20);
+  assert.equal(call.state, CALL.LISTENING, '不可以馬上跳去念第一題、把聆聽畫面收掉');
+  assert.ok(!player.played.includes('audio:第一題的答案。'));
+  rec.say('', '第二');
+  rec.say('第二題');
+  await tick(60); // 說完停頓自動送出
+  assert.deepEqual(log.questions, ['第一題', '第二題'], '第二題有存起來送出');
+  assert.ok(player.played.includes('audio:第一題的答案。'), '第二題送出後接著念第一題答案');
+  call.endCall();
+});
+
+test('答案回來時在聆聽但一直沒開口：等一下就照常念，不會卡住', async () => {
+  let release;
+  const { call, rec, player } = setup({
+    answerHoldMs: 40,
+    ask: (q, { onProgress }) => { onProgress({ kind: 'research' }); return new Promise((r) => { release = () => r('好了。'); }); },
+  });
+  call.startCall();
+  rec.say('查東西');
+  await tick(50);
+  call.mainButton();
+  release();
+  await tick(10);
+  assert.ok(!player.played.includes('audio:好了。'));
+  await tick(80);
+  assert.ok(player.played.includes('audio:好了。'));
   call.endCall();
 });
 

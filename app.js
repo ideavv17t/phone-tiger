@@ -7,7 +7,7 @@ import { createHistory, createRemoteHistory, callSummary, dayKey, hhmm } from '.
 import { createResumer, recoverAnswers } from './resume.js';
 
 export { createCall, CALL, splitSentences };
-export const VERSION = '0.5.0';
+export const VERSION = '0.5.1';
 export const UPDATED = '2026/12/15';
 
 const SETTINGS_KEY = 'phoneTiger.settings';
@@ -419,7 +419,7 @@ export function startApp(root, bridge, deps = {}) {
       answer(text) {
         history.add('tiger', text);
         if (!call.inCall) history.endCall(); // 打字問的一問一答算一筆
-        if (!settings.autoRead) setCaption(esc(text));
+        if (!settings.autoRead && call.state !== CALL.LISTENING) setCaption(esc(text)); // 使用者正在問下一題：不蓋掉他的字幕
       },
       reading({ index, total, sentences }) {
         setCaption(sentences.map((s, i) => (i === index ? `<span class="pt-now">${esc(s)}</span>` : esc(s))).join(''));
