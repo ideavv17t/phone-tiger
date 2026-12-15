@@ -487,6 +487,20 @@ test('選的聲音合成失敗：自動改用預設聲音，照樣念得出來',
   assert.equal(audio, 'ok');
 });
 
+test('音調：主要聲音也帶音調；音調 1 不帶；伺服器不支援時退回原音照樣念', async () => {
+  const seen = [];
+  const bridge = { speak: async (s, o = {}) => { seen.push({ voice: o.voice, pitch: o.pitch }); if (o.pitch === 1.3) throw new Error('不支援'); return 'ok'; } };
+  await speakWithVoice(bridge, '一。', undefined, 'v1', 1.2);
+  await speakWithVoice(bridge, '二。', undefined, '', 1);
+  assert.equal(await speakWithVoice(bridge, '三。', undefined, '', 1.3), 'ok');
+  assert.deepEqual(seen, [
+    { voice: 'v1', pitch: 1.2 },
+    { voice: undefined, pitch: undefined },
+    { voice: undefined, pitch: 1.3 },
+    { voice: undefined, pitch: undefined },
+  ]);
+});
+
 test('頁面重建前講到一半的話：接回後放回聆聽，接著講完一起送出；取回的答案等問完再念', async () => {
   const { call, rec, player, log } = setup({ silenceMs: 40, answerHoldMs: 300 });
   call.startCall({ resume: 'c1' });

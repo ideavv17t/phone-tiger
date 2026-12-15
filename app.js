@@ -7,7 +7,7 @@ import { createHistory, createRemoteHistory, callSummary, dayKey, hhmm } from '.
 import { createResumer, recoverAnswers } from './resume.js';
 
 export { createCall, CALL, splitSentences };
-export const VERSION = '0.5.6';
+export const VERSION = '0.5.7';
 export const UPDATED = '2026/12/15';
 
 const SETTINGS_KEY = 'phoneTiger.settings';
@@ -90,12 +90,12 @@ const CSS = `
 .pt-caption .pt-live{color:var(--pt-sub)}
 .pt-info{text-align:center;color:var(--pt-title);opacity:.9;font-size:15px;min-height:1.3em}
 .pt-type{display:flex;gap:10px;align-items:stretch}
-.pt-tbox{flex:1;position:relative;padding:0;display:flex}
-.pt-tbox textarea{flex:1;border:0;background:transparent;resize:none;min-height:120px;padding:12px 14px 44px;font:inherit;font-weight:500;font-size:17px;color:var(--pt-ink);outline:none}
+.pt-tbox{flex:1;min-width:0;position:relative;padding:0;display:flex}
+.pt-tbox textarea{flex:1;min-width:0;width:100%;box-sizing:border-box;border:0;background:transparent;resize:none;min-height:120px;padding:12px 14px 44px;font:inherit;font-weight:500;font-size:17px;color:var(--pt-ink);outline:none}
 .pt-tbox textarea::placeholder{color:var(--pt-sub)}
 .pt-dict{color:var(--pt-ink);position:absolute;right:8px;bottom:8px;width:40px;height:40px;border:0;border-radius:50%;background:var(--pt-me);display:flex;align-items:center;justify-content:center}
 .pt-dict.pt-on{background:var(--pt-accent);color:var(--pt-accent-ink)}
-.pt-tcol{display:flex;flex-direction:column;gap:10px}
+.pt-tcol{display:flex;flex-direction:column;gap:10px;flex:none}
 .pt-round{width:74px;height:74px;padding:0;border-radius:50%}
 .pt-send{background:var(--pt-green);color:#fff}
 .pt-clear{background:var(--pt-soft);color:var(--pt-ink)}
@@ -272,7 +272,7 @@ export function startApp(root, bridge, deps = {}) {
               <input class="pt-range" data-pt="pitch" type="range" min="0.5" max="1.5" step="0.1" aria-label="音調">
               <div class="pt-ticks"><span>低</span><span>高</span></div>
             </div>
-            <p class="pt-note" style="color:var(--pt-title)">語速從下一句開始生效；音調只影響備援聲音。</p>
+            <p class="pt-note" style="color:var(--pt-title)">語速和音調都從下一句開始生效；音調同時套用在小虎的聲音和備援聲音。</p>
           </div>
         </div>
         <div data-panel="theme">
@@ -393,6 +393,7 @@ export function startApp(root, bridge, deps = {}) {
     recognizer: recognizer ?? { start: (h) => h.onError('unsupported'), stop() {} },
     fallbackSpeak: backup.available ? backup.speak : null,
     serverVoice: () => settings.serverVoice || '',
+    serverPitch: () => settings.pitch,
     autoRead: settings.autoRead,
     on: {
       state(s) {
@@ -552,7 +553,7 @@ export function startApp(root, bridge, deps = {}) {
     player.stop();
     for (const s of splitSentences(text)) {
       try {
-        const audio = await speakWithVoice(bridge, s, ctrl.signal, settings.serverVoice || '');
+        const audio = await speakWithVoice(bridge, s, ctrl.signal, settings.serverVoice || '', settings.pitch);
         await player.play(audio, { signal: ctrl.signal });
       } catch {
         if (backup.available) await backup.speak(s, { signal: ctrl.signal });

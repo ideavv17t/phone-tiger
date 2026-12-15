@@ -59,11 +59,15 @@ export function createTextFixer() {
  * player:     { unlock(), play(audio, {signal}) → Promise, stop(), shutdown() }
  * bridge:     見 CONTRACT.md（ask、speak）
  */
-/** 用選的聲音合成；那把聲音失敗就改用預設聲音再試一次，絕不因為換聲音而念不出來。 */
-export function speakWithVoice(bridge, sentence, signal, voice) {
-  if (!voice) return bridge.speak(sentence, { signal });
+/** 用選的聲音和音調合成；失敗就改用預設聲音、原音調再試一次，絕不因為換聲音或調音調而念不出來。 */
+export function speakWithVoice(bridge, sentence, signal, voice, pitch = 1) {
+  const p = Number(pitch);
+  const custom = {};
+  if (voice) custom.voice = voice;
+  if (Number.isFinite(p) && Math.abs(p - 1) > 0.001) custom.pitch = Math.min(1.5, Math.max(0.5, p));
+  if (!Object.keys(custom).length) return bridge.speak(sentence, { signal });
   return Promise.resolve()
-    .then(() => bridge.speak(sentence, { signal, voice }))
+    .then(() => bridge.speak(sentence, { signal, ...custom }))
     .catch((err) => {
       if (signal?.aborted) throw err;
       return bridge.speak(sentence, { signal });
@@ -82,6 +86,7 @@ export function createCall({
   fillerText = '', // 使用者要求查資料前不說「我看看喔」，直接去查；要恢復就填字
   fallbackSpeak = null, // (sentence, {signal}) → Promise，伺服器聲音失敗時用
   serverVoice = () => '', // 選的伺服器聲音 id；空字串＝預設聲音
+  serverPitch = () => 1, // 音調 0.5～1.5，主要聲音和備援聲音都套用
   autoRead: autoReadInitial = true,
   on = {},
 }) {
@@ -289,7 +294,7 @@ export function createCall({
     const { signal } = ctrl;
     const total = sentences.length;
     const synth = (i) => {
-      const p = speakWithVoice(bridge, sentences[i], signal, serverVoice());
+      const p = speakWithVoice(bridge, sentences[i], signal, serverVoice(), serverPitch());
       p.catch(() => {});
       return p;
     };
