@@ -7,7 +7,7 @@ import { createHistory, createRemoteHistory, callSummary, dayKey, hhmm } from '.
 import { createResumer, recoverAnswers } from './resume.js';
 
 export { createCall, CALL, splitSentences };
-export const VERSION = '0.4.7';
+export const VERSION = '0.4.8';
 export const UPDATED = '2026/12/15';
 
 const SETTINGS_KEY = 'phoneTiger.settings';
@@ -625,6 +625,9 @@ export function startApp(root, bridge, deps = {}) {
       bridge.log?.('boot', { version: VERSION, resumed: Boolean(back), storageOk });
     } catch { /* 診斷失敗不影響使用 */ }
     if (back) {
+      // 重建會清掉畫面：先把重建前最後顯示的那段放回字幕框（不重念）
+      const lastShown = back.spoken[back.spoken.length - 1];
+      if (lastShown) setCaption(esc(lastShown));
       recovering = 1;
       if (back.inCall) call.startCall({ resume: back.callId });
       const answered = back.inCall ? call.expectAnswer() : () => {}; // 畫面顯示「我正在查」，答案回來就念
